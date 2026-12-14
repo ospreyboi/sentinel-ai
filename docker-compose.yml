@@ -1,0 +1,58 @@
+# Local / demo stack:  docker compose up --build   then   docker compose run --rm seed
+x-app: &app
+  build: .
+  image: sentinel-ai:latest
+  env_file: [.env]
+  environment:
+    DATABASE_URL: postgresql+psycopg://sentinel:sentinel@db:5432/sentinel
+    MCP_URL: http://mcp:8001/mcp
+    BACKEND_URL: http://api:8000
+  restart: unless-stopped
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel
+      POSTGRES_DB: sentinel
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["5432:5432"]          # dev only; removed in deploy/docker-compose.prod.yml
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinel"]
+      interval: 5s
+      retries: 10
+
+  mcp:
+    <<: *app
+    command: ["python", "-m", "mcp_server.server"]
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8001:8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      retries: 10
+
+  api:
+    <<: *app
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      db: { condition: service_healthy }
+      mcp: { condition: service_healthy }
+    ports: ["8000:8000"]
+
+  ui:
+    <<: *app
+    command: ["streamlit", "run", "frontend/app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+    depends_on: [api]
+    ports: ["8501:8501"]
+
+  seed:                            # one-off: docker compose run --rm seed
+    <<: *app
+    command: ["python", "-m", "scripts.seed"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+    profiles: ["tools"]
+
+volumes:
+  pgdata:

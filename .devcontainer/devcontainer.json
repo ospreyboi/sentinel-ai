@@ -1,0 +1,27 @@
+{
+  "name": "SentinelAI",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": { "cpus": 4, "memory": "8gb" },
+  "forwardPorts": [8501, 8000, 8001, 5432],
+  "portsAttributes": {
+    "8501": { "label": "SOC Dashboard", "onAutoForward": "openBrowser" },
+    "8000": { "label": "API (/docs)" },
+    "8001": { "label": "MCP server" },
+    "5432": { "label": "Postgres", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "ms-azuretools.vscode-docker",
+        "anthropic.claude-code"
+      ],
+      "settings": { "python.testing.pytestEnabled": true }
+    }
+  }
+}

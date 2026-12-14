@@ -1,0 +1,22 @@
+# Runtime (tested together on Python 3.12/3.13, Dec 2026)
+mcp>=1.24,<2                 # MCP Python SDK (FastMCP). 2.x renamed APIs; adapters need <2
+langgraph>=1.3,<2
+langgraph-checkpoint-postgres>=3.3,<4
+langchain>=1.6,<2
+langchain-core>=1.9,<2
+langchain-text-splitters>=1.2,<2
+langchain-mcp-adapters>=0.3,<0.4
+langchain-groq>=1.2,<2       # free-tier friendly LLM provider
+langchain-google-genai>=4.6,<5
+langchain-anthropic>=1.9,<2
+fastapi>=0.168,<1
+uvicorn[standard]>=0.54,<1
+sqlalchemy>=2.0,<3
+psycopg[binary,pool]>=3.2,<4
+pgvector>=0.5,<1
+pydantic>=2.13,<3
+pydantic-settings>=2.16,<3
+httpx>=0.28,<1
+fastembed>=0.9,<0.10
+streamlit>=1.68,<2
+pandas>=2.2
