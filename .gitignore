@@ -7,3 +7,4 @@ __pycache__/
 .cache/
 evaluation/results/*.json
 !evaluation/results/.gitkeep
+.vscode/
