@@ -33,6 +33,7 @@ POLICY_QUERIES = {
     "suspicious_login": "suspicious login triage single weak signal verify with user",
     "endpoint_threat": "endpoint threat command and control isolation containment evidence",
     "network_anomaly": "network anomaly investigation",
+    "web_attack": "website attack injection scanning block source IP hosting firewall",
 }
 
 
@@ -381,6 +382,11 @@ ACTIONS = {
         ("Check every targeted account for a later successful login", "brute-force"),
     ],
     "suspicious_login": [("Confirm the activity with the user", "account-compromise")],
+    "web_attack": [
+        ("Block the source IP in the hosting provider's firewall (needs approval)", "web-attack"),
+        ("Check the targeted pages and API endpoints for injection flaws", "web-attack"),
+        ("Confirm no secrets or admin codes are shipped in client-side code", "web-attack"),
+    ],
     "endpoint_threat": [
         ("Request host isolation via EDR (needs approval)", "endpoint-threat"),
         ("Preserve process tree and network records", "endpoint-threat"),

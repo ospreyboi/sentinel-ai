@@ -38,6 +38,8 @@ EventType = Literal[
     "connection_allowed",
     "connection_denied",
     "endpoint_alert",
+    "http_request",
+    "web_attack",
 ]
 
 

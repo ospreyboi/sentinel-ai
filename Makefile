@@ -1,4 +1,4 @@
-.PHONY: up down seed db dev-mcp dev-api dev-ui test test-int eval lint logs
+.PHONY: simulate-web up down seed db dev-mcp dev-api dev-ui test test-int eval lint logs
 
 up:        ## build + start the whole stack in Docker
 	docker compose up --build -d
@@ -20,6 +20,8 @@ test:
 	pytest -q
 test-int:  ## needs `make db` and a seeded DB
 	RUN_INTEGRATION=1 pytest tests/test_integration.py -v
+simulate-web:  ## send normal visits + a scanner burst to the local ingest endpoint
+	python -m scripts.simulate_web_traffic
 eval:
 	EMBEDDING_BACKEND=hash python -m evaluation.metrics
 lint:

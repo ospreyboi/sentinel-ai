@@ -51,6 +51,7 @@ Tip: put `breakpoint()` inside a node and run `pytest tests/test_graph.py -k S01
 | 9 | Pair | **Hardening**: rate limiting on `POST /api/alerts`, Keycloak OIDC replacing API keys, a JWT verifier in the MCP server. | Integration tests updated |
 | 10 | Pair | **Live updates** in the React console: replace polling with Server-Sent Events from FastAPI for the agent trace. | Trace steps appear without polling |
 | 11 | DIY | **Deploy** to a VM (GitHub Student Pack credits) with `deploy/docker-compose.prod.yml`, then record a 3-minute demo video. | Live URL in README |
+| 12 | DIY | **Add a detection rule** to `ingestion/web.py` (for example `admin_probe` for `/admin` or `/login` brute force) with tests in `tests/test_web_ingest.py`, including one normal URL that must **not** match. | Tests green, no false positives |
 
 ## Using Claude Code well here
 - Start sessions with: *"Read CLAUDE.md and LEARNING.md. I'm doing exercise 3 (DIY): give me hints only."*

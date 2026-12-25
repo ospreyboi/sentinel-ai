@@ -333,6 +333,7 @@ h1, h2, h3, p { margin: 0; }
 .mk-ok { background: var(--text); }
 .mk-edr { background: var(--high); }
 .mk-net { background: var(--text-3); }
+.mk-atk { background: var(--critical); border-radius: 1px; transform: rotate(45deg); }
 .timeline svg { display: block; overflow: visible; }
 .tl-lane { stroke: var(--line-strong); stroke-width: 1; }
 .tl-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
@@ -343,7 +344,8 @@ h1, h2, h3, p { margin: 0; }
 .tl-mark.mk-fail circle:last-child { fill: var(--critical); fill-opacity: 0.85; }
 .tl-mark.mk-ok circle:last-child { fill: var(--text); }
 .tl-mark.mk-edr circle:last-child { fill: var(--high); }
-.tl-mark.mk-net circle:last-child { fill: var(--text-3); }
+.tl-mark.mk-net circle:last-child { fill: var(--text-3); fill-opacity: 0.7; }
+.tl-mark.mk-atk circle:last-child { fill: var(--critical); }
 .tl-mark.is-dim { opacity: 0.22; }
 .tl-hit { fill: transparent; }
 .tl-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; }

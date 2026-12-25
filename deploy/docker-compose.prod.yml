@@ -1,5 +1,8 @@
 # Single-VM deployment: docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d
 # Only Caddy (HTTPS) is public. Postgres and the MCP server stay on the private network.
+x-prod-db: &prod-db
+  DATABASE_URL: postgresql+psycopg://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel
+
 services:
   db:
     ports: !reset []
@@ -7,11 +10,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
   mcp:
     ports: !reset []
+    environment: *prod-db
   api:
     ports: !reset []
     environment:
-      DATABASE_URL: postgresql+psycopg://sentinel:${POSTGRES_PASSWORD}@db:5432/sentinel
+      <<: *prod-db
       CORS_ORIGINS: https://${DOMAIN}
+  seed:
+    environment: *prod-db
   ui:
     ports: !reset []
   caddy:

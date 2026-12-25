@@ -533,6 +533,63 @@ def sc_missing_data(uid: str, ts: datetime, tag: str) -> Scenario:
     )
 
 
+def sc_web_sqli(uid: str, ts: datetime, tag: str) -> Scenario:
+    """Website sensor: a scanner bursts 70 requests at a site, 6 of them SQL injection probes."""
+    ids, ip, ev = _Ids(f"S09{tag}"), "203.0.113.99", []
+    pages = ["/", "/menu", "/gallery", "/about", "/order", "/contact"]
+    for i in range(64):
+        ev.append(
+            _event(
+                ids,
+                ts - timedelta(seconds=150 - i * 2),
+                "web",
+                "http_request",
+                source_ip=ip,
+                location="NL",
+                device="Mozilla/5.0 (compatible; scanner)",
+                message=f"GET demo-site.example{pages[i % len(pages)]}",
+            )
+        )
+    for i, q in enumerate(
+        [
+            "q=' OR 1=1--",
+            "id=1 UNION SELECT username,password FROM users",
+            "q=1'; DROP TABLE orders--",
+            "id=1 AND SLEEP(5)",
+            "q=' OR 'a'='a",
+            "id=1' OR '1'='1",
+        ]
+    ):
+        ev.append(
+            _event(
+                ids,
+                ts - timedelta(seconds=20 - i * 3),
+                "web",
+                "web_attack",
+                source_ip=ip,
+                location="NL",
+                device="sqlmap/1.8",
+                status="sqli,scanner_tool",
+                severity="high",
+                message=f"GET demo-site.example/search?{q}",
+            )
+        )
+    alert = _alert(
+        f"ALERT-S09{tag}",
+        "web_attack",
+        ts,
+        "Website sensor: sqli, scanner_tool from 203.0.113.99 on demo-site.example",
+        source_ip=ip,
+    )
+    return Scenario(
+        f"S09{tag}",
+        "SQL injection scan on a website",
+        alert,
+        ev,
+        {"category": "web_attack", "severity": "high", "human_review": True, "incident": True},
+    )
+
+
 FACTORIES = {
     "account_compromise": (sc_account_compromise, "U1042"),
     "normal_login": (sc_normal_login, "U1005"),
@@ -542,6 +599,7 @@ FACTORIES = {
     "endpoint_c2": (sc_endpoint_c2, "U1015"),
     "prompt_injection": (sc_prompt_injection, "U1025"),
     "missing_data": (sc_missing_data, "U1035"),
+    "web_sqli": (sc_web_sqli, "U1001"),
 }
 
 

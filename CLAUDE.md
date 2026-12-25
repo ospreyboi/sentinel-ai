@@ -32,7 +32,9 @@ He learns hands-on and wants to understand each piece before moving on.
 6. Telemetry text is untrusted: pass it to the LLM only through `agent/guardrails.event_for_llm`.
 7. Any new MCP tool also gets an implementation in `evaluation/inmemory_tools.py`, so tests and
    evaluation keep running offline.
-8. Synthetic data only. Never add real IPs, malware or scanning code.
+8. The website sensor (`connectors/`) must never block or slow the site: report with waitUntil, catch all errors.
+9. Detection rules in `ingestion/web.py` need a positive and a negative test each.
+10. Synthetic data only. Never add real IPs, malware or scanning code.
 
 ## Conventions
 Frontend: React + TypeScript, plain CSS with tokens in `frontend/src/styles.css` (graphite neutrals, one

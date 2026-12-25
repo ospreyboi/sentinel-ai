@@ -35,7 +35,7 @@ def _wait(url: str, timeout: float = 30) -> None:
 
 @pytest.fixture(scope="module")
 def stack():
-    env = {**os.environ, "EMBEDDING_BACKEND": "hash", "LLM_MODEL": ""}
+    env = {**os.environ, "EMBEDDING_BACKEND": "hash", "LLM_MODEL": "", "WEB_SETTLE_S": "1"}
     subprocess.run([sys.executable, "-m", "scripts.seed"], env=env, check=True)
     procs = [
         subprocess.Popen([sys.executable, "-m", "mcp_server.server"], env=env),
@@ -116,3 +116,34 @@ def test_full_investigation_flow(stack):
     assert c.get("/api/audit", headers=L1).status_code == 403
     actions = {a["action"] for a in c.get("/api/audit", headers=MGR).json()}
     assert {"alert:submit", "approval:denied", "approval:approve"} <= actions
+
+
+def test_website_sensor_ingest(stack):
+    c = httpx.Client(base_url=API, timeout=30)
+    body = {
+        "site": "demo-site.example",
+        "path": "/search",
+        "query": "q=' OR 1=1--",
+        "ip": "203.0.113.77",
+        "country": "NL",
+        "user_agent": "sqlmap/1.8",
+    }
+    assert c.post("/api/ingest/web", json=body).status_code == 401  # no token
+    assert c.post("/api/ingest/web", json=body, headers={"X-Ingest-Token": "wrong"}).status_code == 401
+    tok = {"X-Ingest-Token": "dev-ingest-token-change-me"}
+    assert c.post("/api/ingest/web", json={**body, "ip": "nope"}, headers=tok).status_code == 422
+    ok = c.post(
+        "/api/ingest/web", json={**body, "query": "page=2", "user_agent": "Mozilla/5.0"}, headers=tok
+    ).json()
+    assert ok["detections"] == [] and "alert_id" not in ok
+    first = c.post("/api/ingest/web", json=body, headers=tok).json()
+    second = c.post("/api/ingest/web", json=body, headers=tok).json()
+    assert "sqli" in first["detections"] and first["alert_id"] == second["alert_id"]  # one alert per bucket
+    for _ in range(40):
+        rows = c.get("/api/investigations", headers=L2).json()
+        inv = next((r for r in rows if r["alert_id"] == first["alert_id"]), None)
+        if inv and inv["status"] == "awaiting_approval":
+            break
+        time.sleep(0.5)
+    assert inv["category"] == "web_attack" and inv["severity"] == "medium"
+    assert sum(r["alert_id"] == first["alert_id"] for r in rows) == 1

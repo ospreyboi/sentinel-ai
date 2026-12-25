@@ -15,7 +15,7 @@ from sqlalchemy import select, text
 from agent.graph import build_graph, load_llm
 from agent.nodes import AgentDeps
 from agent.tools_client import MCPToolClient
-from backend.api import alerts, approvals, dashboard, investigations
+from backend.api import alerts, approvals, dashboard, ingest, investigations
 from backend.service import InvestigationRunner
 from core.config import get_settings
 from core.database import engine, init_db, session_scope
@@ -65,7 +65,7 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["X-API-Key", "Content-Type"],
 )
-for r in (alerts.router, investigations.router, approvals.router, dashboard.router):
+for r in (alerts.router, investigations.router, approvals.router, dashboard.router, ingest.router):
     app.include_router(r)
 
 

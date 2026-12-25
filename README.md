@@ -86,6 +86,10 @@ With no LLM, reports come from a deterministic template and everything else stil
 4. Back on S01, press **A** to approve as Priya. The server refuses with **403** and the reason appears inline. Switch to **Rahul (L2)** in the sidebar and approve.
 5. Switch to **Anita (Manager)** and open **Audit log**: every MCP tool call, the denied attempt and both decisions. Press **?** for all keyboard shortcuts.
 
+## Connect a real website
+
+A one-file sensor for sites on **Vercel** or **Netlify** reports each page request to `POST /api/ingest/web`. Five readable detection rules (SQL injection, XSS, path traversal, sensitive-file probes, scanner tools) turn attacks into alerts, and the normal investigation and approval flow takes over. See [`docs/website-connector.md`](docs/website-connector.md). To try it without a website: `make simulate-web`.
+
 ## Security model
 
 | Control | Implementation |
@@ -98,7 +102,8 @@ With no LLM, reports come from a deterministic template and everything else stil
 | Hallucinated citations | Event IDs and policy citations not present in the evidence are removed (`validate_citations`) |
 | Data minimisation | Allow-listed event fields for the LLM; no emails; secrets redacted in audit logs |
 | Tenant isolation | Every query is scoped by `tenant_id` |
-| Idempotency | Unique `(tenant_id, source_alert_id)` on incidents and investigations |
+| Idempotency | Unique `(tenant_id, source_alert_id)` on incidents and investigations; one web alert per IP per 10 minutes |
+| Ingest endpoint | Shared-secret token, rate limit, strict validation (IP addresses parsed, field lengths capped) |
 | Auditability | `audit_logs` is append-only (a Postgres trigger rejects UPDATE/DELETE) |
 | Resilience | A failed tool call or LLM call degrades gracefully; investigations resume from checkpoints after a restart |
 
@@ -129,6 +134,8 @@ Caddy terminates HTTPS. Only ports 80/443 are public; Postgres and the MCP serve
 ## Project structure
 ```
 agent/        LangGraph state, nodes, graph, scoring rules, guardrails, prompts, MCP client
+ingestion/    website sensor model + detection rules
+connectors/   drop-in sensors for Vercel and Netlify sites
 mcp_server/   FastMCP server: tools, resources+prompts, auth config, permissions/audit
 rag/          embeddings, ingestion (split→embed→pgvector), retriever
 backend/      FastAPI app, auth, investigation runner, API routers

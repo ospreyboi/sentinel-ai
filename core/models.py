@@ -77,7 +77,7 @@ class SecurityEvent(Base):
     endpoint_id: Mapped[str | None] = mapped_column(String(50))
     location: Mapped[str | None] = mapped_column(String(80))
     device: Mapped[str | None] = mapped_column(String(120))
-    status: Mapped[str | None] = mapped_column(String(30))
+    status: Mapped[str | None] = mapped_column(String(120))  # web events: comma-separated rules
     severity: Mapped[str | None] = mapped_column(String(20))
     message: Mapped[str | None] = mapped_column(Text)
 

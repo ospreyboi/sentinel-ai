@@ -126,6 +126,8 @@ export const INDICATOR_LABEL: Record<string, string> = {
   new_device: "New device",
   related_endpoint_alert: "Endpoint alert",
   password_spray_source: "Password spray source",
+  web_attack_signature: "Web attack signature",
+  request_burst: "Request burst",
 };
 
 export const ROLE_LABEL: Record<string, string> = {

@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     demo_key_l2: str = "l2-demo-key"
     demo_key_manager: str = "mgr-demo-key"
 
+    # --- Website sensor (POST /api/ingest/web) -----------------------------
+    # Shared secret the website middleware sends in X-Ingest-Token.
+    ingest_token: str = "dev-ingest-token-change-me"  # noqa: S105 - dev default, override in .env
+    web_burst_threshold: int = 60  # requests from one IP within 5 minutes = burst
+    web_alert_bucket_min: int = 10  # at most one alert per IP per 10-minute window
+    web_settle_s: int = 20  # wait this long after the first probe so the whole burst is investigated
+    ingest_rate_per_min: int = 1200  # protects the endpoint itself from floods
+
     # --- LLM --------------------------------------------------------------
     # "<provider>:<model>", e.g. "groq:llama-3.3-70b-versatile",
     # "google_genai:gemini-2.5-flash", "anthropic:claude-haiku-4-5".

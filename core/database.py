@@ -42,6 +42,8 @@ def init_db() -> None:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
+        # v0.3 migration: widen security_events.status for web-sensor rule lists (no-op if done).
+        conn.execute(text("ALTER TABLE security_events ALTER COLUMN status TYPE varchar(120)"))
         conn.execute(text(_AUDIT_TRIGGER_FN))
         conn.execute(text("DROP TRIGGER IF EXISTS audit_logs_no_change ON audit_logs"))
         conn.execute(

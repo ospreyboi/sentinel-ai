@@ -23,11 +23,10 @@ def list_scenarios(_: Analyst = Depends(current_analyst)) -> list[dict]:
     ]
 
 
-@router.post("/alerts", status_code=status.HTTP_202_ACCEPTED)
-def submit_alert(
-    alert: Alert, request: Request, background: BackgroundTasks, analyst: Analyst = Depends(current_analyst)
-) -> dict:
-    """Idempotent per alert_id: resubmitting returns the existing investigation."""
+def create_investigation(alert: Alert, submitted_by: str) -> tuple[str, str, bool]:
+    """Insert an investigation row for an alert. Idempotent per (tenant, alert_id):
+    a second call with the same alert_id returns the existing one with duplicate=True.
+    Returns (investigation_id, status, duplicate). Shared by analysts and the website sensor."""
     tenant = get_settings().tenant_id
     try:
         with session_scope() as s:
@@ -36,11 +35,11 @@ def submit_alert(
                 alert_id=alert.alert_id,
                 alert=alert.model_dump(),
                 status="queued",
-                submitted_by=analyst.id,
+                submitted_by=submitted_by,
             )
             s.add(inv)
             s.flush()
-            inv_id = inv.id
+            return inv.id, "queued", False
     except IntegrityError:
         with session_scope() as s:
             existing = s.scalar(
@@ -48,8 +47,17 @@ def submit_alert(
                     Investigation.tenant_id == tenant, Investigation.alert_id == alert.alert_id
                 )
             )
-            return {"investigation_id": existing.id, "status": existing.status, "duplicate": True}
+            return existing.id, existing.status, True
 
+
+@router.post("/alerts", status_code=status.HTTP_202_ACCEPTED)
+def submit_alert(
+    alert: Alert, request: Request, background: BackgroundTasks, analyst: Analyst = Depends(current_analyst)
+) -> dict:
+    """Idempotent per alert_id: resubmitting returns the existing investigation."""
+    inv_id, inv_status, duplicate = create_investigation(alert, submitted_by=analyst.id)
+    if duplicate:
+        return {"investigation_id": inv_id, "status": inv_status, "duplicate": True}
     write_audit(
         actor=f"analyst:{analyst.id}",
         actor_role=analyst.role,

@@ -7,6 +7,7 @@ const LANES = [
   { key: "auth", label: "Authentication" },
   { key: "endpoint", label: "Endpoint" },
   { key: "firewall", label: "Network" },
+  { key: "web", label: "Web traffic" },
 ];
 
 const KIND: Record<string, string> = {
@@ -15,7 +16,17 @@ const KIND: Record<string, string> = {
   endpoint_alert: "edr",
   connection_allowed: "net",
   connection_denied: "net",
+  http_request: "net",
+  web_attack: "atk",
 };
+
+const LEGEND: [string, string][] = [
+  ["fail", "Failed login"],
+  ["ok", "Successful login"],
+  ["edr", "Endpoint alert"],
+  ["atk", "Web attack"],
+  ["net", "Network / web request"],
+];
 
 const LEFT = 112;
 const RIGHT = 16;
@@ -57,10 +68,9 @@ export function Timeline({ events }: { events: SecEvent[] }) {
   return (
     <div className="timeline" ref={wrap}>
       <div className="timeline-legend">
-        <span><i className="mk mk-fail" />Failed login</span>
-        <span><i className="mk mk-ok" />Successful login</span>
-        <span><i className="mk mk-edr" />Endpoint alert</span>
-        <span><i className="mk mk-net" />Network connection</span>
+        {LEGEND.filter(([k]) => events.some((e) => (KIND[e.event_type] ?? "net") === k)).map(([k, label]) => (
+          <span key={k}><i className={`mk mk-${k}`} />{label}</span>
+        ))}
       </div>
       <svg width={width} height={height} role="img" aria-label="Correlated event timeline">
         {lanes.map((l, i) => (
@@ -100,7 +110,7 @@ export function Timeline({ events }: { events: SecEvent[] }) {
             >
               <circle cx={cx} cy={cy} r={12} className="tl-hit" />
               {hot && <circle cx={cx} cy={cy} r={8} className="tl-ring" />}
-              <circle cx={cx} cy={cy} r={e.event_type === "login_success" || e.event_type === "endpoint_alert" ? 5 : 4} />
+              <circle cx={cx} cy={cy} r={["login_success", "endpoint_alert", "web_attack"].includes(e.event_type) ? 5 : e.source === "web" ? 3 : 4} />
             </g>
           );
         })}

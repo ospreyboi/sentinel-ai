@@ -9,6 +9,8 @@
 | new_device                 | +10    | successful login from a device absent from the baseline       |
 | related_endpoint_alert     | +15    | an EDR alert for the user/endpoint in the window              |
 | password_spray_source      | +15    | the source IP failed against >=3 distinct users               |
+| web_attack_signature       | +30    | website sensor: a request from the IP matched an attack rule  |
+| request_burst              | +15    | >=60 website requests from the IP within 5 minutes            |
 
 Severity bands (project-defined, calibrate with evaluation/): Low 0-29, Medium 30-49,
 High 50-74, Critical 75-100.
@@ -28,9 +30,13 @@ POINTS = {
     "new_device": 10,
     "related_endpoint_alert": 15,
     "password_spray_source": 15,
+    "web_attack_signature": 30,
+    "request_burst": 15,
 }
 FAILURE_THRESHOLD = 5
 SPRAY_USER_THRESHOLD = 3
+WEB_BURST_THRESHOLD = 60  # keep in sync with Settings.web_burst_threshold
+WEB_BURST_WINDOW = timedelta(minutes=5)
 BAD_REPUTATIONS = {"suspicious", "malicious"}
 
 
@@ -163,9 +169,31 @@ def assess(alert: dict, evidence: dict, initial_category: str) -> RiskResult:
                 [e["event_id"] for e in fails_ip],
             )
 
+    # --- website sensor (source == "web") ---------------------------------------------
+    web = [e for e in events if e.get("source") == "web" and src_ip and e.get("source_ip") == src_ip]
+    attacks = [e for e in web if e["event_type"] == "web_attack"]
+    if attacks:
+        rules = sorted({r for e in attacks for r in (e.get("status") or "").split(",") if r})
+        hit(
+            "web_attack_signature",
+            f"{len(attacks)} request(s) matched attack rules: {', '.join(rules)}",
+            [e["event_id"] for e in attacks],
+        )
+    if web and alert.get("timestamp"):
+        t_alert = parse_ts(alert["timestamp"])
+        recent = [e for e in web if t_alert - WEB_BURST_WINDOW <= parse_ts(e["timestamp"]) <= t_alert]
+        if len(recent) >= WEB_BURST_THRESHOLD:
+            hit(
+                "request_burst",
+                f"{len(recent)} website requests from {src_ip} in 5 minutes",
+                [e["event_id"] for e in recent],
+            )
+
     sources = []
-    if evidence.get("user_events") or evidence.get("ip_events"):
+    if [e for e in events if e.get("source") != "web"]:
         sources.append("authentication_logs")
+    if web:
+        sources.append("web_logs")
     if baseline_ok:
         sources.append("user_baseline")
     if any(r.get("reputation") not in (None, "unknown") for r in reps.values()):
@@ -186,7 +214,7 @@ def assess(alert: dict, evidence: dict, initial_category: str) -> RiskResult:
 
 
 def refine_category(initial: str, indicators: set[str]) -> str:
-    if initial in {"endpoint_threat", "network_anomaly"}:
+    if initial in {"endpoint_threat", "network_anomaly", "web_attack"}:
         return initial
     if "success_after_failures" in indicators:
         return "account_compromise"
@@ -201,11 +229,12 @@ ALERT_TYPE_CATEGORY = {
     "multiple_failed_logins": "brute_force",
     "endpoint_alert": "endpoint_threat",
     "network_anomaly": "network_anomaly",
+    "web_attack": "web_attack",
 }
 
 
 def classify_alert(alert: dict) -> tuple[str, str]:
     """(category, initial severity estimate) from the alert alone, before any evidence."""
     category = ALERT_TYPE_CATEGORY.get(alert.get("alert_type", ""), "unknown")
-    initial = "medium" if category in {"endpoint_threat", "brute_force"} else "low"
+    initial = "medium" if category in {"endpoint_threat", "brute_force", "web_attack"} else "low"
     return category, initial
