@@ -41,11 +41,12 @@ services:
       mcp: { condition: service_healthy }
     ports: ["8000:8000"]
 
-  ui:
-    <<: *app
-    command: ["streamlit", "run", "frontend/app.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+  ui:                              # React console, served by nginx, proxies /api to the backend
+    build: ./frontend
+    image: sentinel-console:latest
     depends_on: [api]
     ports: ["8501:8501"]
+    restart: unless-stopped
 
   seed:                            # one-off: docker compose run --rm seed
     <<: *app

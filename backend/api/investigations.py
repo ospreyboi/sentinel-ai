@@ -20,10 +20,25 @@ def _row(i: Investigation) -> dict:
         "severity": i.severity,
         "risk_score": i.risk_score,
         "confidence": i.confidence,
+        "category": (i.result or {}).get("alert_category"),
         "incident_id": i.incident_id,
         "created_at": i.created_at.isoformat() if i.created_at else None,
         "updated_at": i.updated_at.isoformat() if i.updated_at else None,
         "error": i.error,
+    }
+
+
+@router.get("/me")
+def me(analyst: Analyst = Depends(current_analyst)) -> dict:
+    """Who the API key belongs to, and what that role may do (drives the UI)."""
+    from core.security import APPROVAL_LIMITS, ROLE_PERMISSIONS
+
+    return {
+        "id": analyst.id,
+        "name": analyst.name,
+        "role": analyst.role,
+        "permissions": sorted(ROLE_PERMISSIONS.get(analyst.role, set())),
+        "can_approve_severities": sorted(APPROVAL_LIMITS.get(analyst.role, set())),
     }
 
 

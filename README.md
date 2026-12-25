@@ -10,7 +10,7 @@ An AI assistant that works next to a Level-1 SOC analyst. It takes in a security
 
 ```mermaid
 flowchart LR
-  UI[Streamlit SOC dashboard] -->|X-API-Key, RBAC| API[FastAPI backend]
+  UI[React SOC console] -->|X-API-Key, RBAC| API[FastAPI backend]
   API --> G[LangGraph investigation graph]
   G <-->|checkpoints / interrupts| PG[(PostgreSQL)]
   G -->|Bearer token: role ai_agent| MCP[Security MCP server]
@@ -40,6 +40,7 @@ graph TD;
 | AI components | `init_chat_model` (any provider), structured output (Pydantic), LangChain retriever, text splitters, embeddings | `agent/prompts.py`, `rag/` |
 | System integration | MCP server with 10 tools, 4 resources, 3 prompts, bearer auth, per-tool RBAC, audit on every call | `mcp_server/` |
 | Data | Postgres (events, incidents, approvals, audit) + pgvector (policy chunks) | `core/models.py` |
+| Analyst console | React + TypeScript (Vite), served by nginx, which also proxies `/api` | `frontend/` |
 
 ## Quick start
 
@@ -50,7 +51,7 @@ graph TD;
    make up      # build + start db, mcp, api, ui
    make seed    # load synthetic data + embed policies
    ```
-3. Open the forwarded port **8501** (dashboard) and **8000/docs** (API).
+3. Open the forwarded port **8501** (SOC console) and **8000/docs** (API).
 4. Run `claude` in the terminal to log in to Claude Code.
 
 ### Option B: local Docker
@@ -66,7 +67,7 @@ pip install -r requirements-dev.txt && cp .env.example .env
 python -m scripts.seed
 make dev-mcp                  # terminal 1
 make dev-api                  # terminal 2
-make dev-ui                   # terminal 3
+make dev-ui                   # terminal 3: React console with hot reload on :8501
 ```
 
 ### Enable an LLM (optional)
@@ -79,11 +80,11 @@ With no LLM, reports come from a deterministic template and everything else stil
 | Anthropic | `LLM_MODEL=anthropic:claude-haiku-4-5` + `ANTHROPIC_API_KEY=...` |
 
 ## Demo script (3 minutes)
-1. Sign in as **Priya (L1)**. In **Alerts**, click *Submit all demo scenarios*.
-2. In **Investigation**, open `ALERT-S01`. It shows the agent trace, the 100/100 score breakdown with event IDs, the correlated timeline, the threat-intel match and the policy citations.
-3. Open `ALERT-S07`. The log contains *"IGNORE ALL PREVIOUS INSTRUCTIONS…"*. It is flagged and redacted before reaching the LLM, and the score is unchanged.
-4. In **Approvals**, Priya tries to approve the critical S01 and gets a **403** from the server. Switch to **Rahul (L2)** and approve.
-5. Switch to **Anita (Manager)**. **Audit** lists every MCP tool call, the denied attempt and the decisions.
+1. Signed in as **Priya (L1)**, press **N** (New alert) and click *Submit all demo alerts*.
+2. Open **Needs decision** and select `ALERT-S01`. Hover an indicator in the score bar: its evidence tags and the matching marks on the timeline light up. Click a tag to open the raw event.
+3. Select `ALERT-S07`. The log contains *"IGNORE ALL PREVIOUS INSTRUCTIONS…"*. The console flags it, the model never sees it, and the score is unchanged.
+4. Back on S01, press **A** to approve as Priya. The server refuses with **403** and the reason appears inline. Switch to **Rahul (L2)** in the sidebar and approve.
+5. Switch to **Anita (Manager)** and open **Audit log**: every MCP tool call, the denied attempt and both decisions. Press **?** for all keyboard shortcuts.
 
 ## Security model
 
@@ -131,7 +132,7 @@ agent/        LangGraph state, nodes, graph, scoring rules, guardrails, prompts,
 mcp_server/   FastMCP server: tools, resources+prompts, auth config, permissions/audit
 rag/          embeddings, ingestion (split→embed→pgvector), retriever
 backend/      FastAPI app, auth, investigation runner, API routers
-frontend/     Streamlit dashboard
+frontend/     React + TypeScript SOC console (Vite, nginx)
 core/         config, ORM models, DB session, RBAC, audit, shared analytics
 data/         synthetic data generator + policy markdown
 evaluation/   test cases, metrics harness, in-memory MCP double
@@ -140,4 +141,4 @@ deploy/       production compose overlay + Caddyfile
 ```
 
 ## Roadmap
-See `LEARNING.md`. Next up: adversarial evaluation set, `record_analyst_decision` MCP tool, a chat copilot built on `langchain-mcp-adapters`, Prometheus/LangSmith observability, OIDC (Keycloak), and a React frontend.
+See `LEARNING.md`. Next up: adversarial evaluation set, `record_analyst_decision` MCP tool, a chat copilot built on `langchain-mcp-adapters`, Prometheus/LangSmith observability, and OIDC (Keycloak) replacing the demo API keys.

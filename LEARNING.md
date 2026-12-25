@@ -30,6 +30,7 @@
 | 6 | `mcp_server/tools.py` + `permissions.py` | Validation → `guarded` → tenant-scoped SQL → audit |
 | 7 | `rag/ingestion.py` → `retrieval.py` | Split → embed → store → cosine search |
 | 8 | `backend/service.py` + `api/approvals.py` | Postgres checkpointer, server-side approval |
+| 9 | `frontend/src/pages/InvestigationView.tsx` | How the UI polls state, and why it never decides permissions itself |
 
 Tip: put `breakpoint()` inside a node and run `pytest tests/test_graph.py -k S01 -s` to inspect `state`.
 
@@ -48,7 +49,7 @@ Tip: put `breakpoint()` inside a node and run `pytest tests/test_graph.py -k S01
 | 7 | Pair | **Network anomaly workflow**: firewall-deny burst scenario, category, indicator, policy doc. | New scenario passes eval |
 | 8 | Pair | **Observability**: `/metrics` with Prometheus (investigations, tool latency, LLM errors) + LangSmith tracing + a Grafana dashboard in compose. | Grafana panel screenshot in README |
 | 9 | Pair | **Hardening**: rate limiting on `POST /api/alerts`, Keycloak OIDC replacing API keys, a JWT verifier in the MCP server. | Integration tests updated |
-| 10 | Pair | **React + TypeScript frontend** (the blueprint's 5 screens) calling the same API. | Deployed next to Streamlit |
+| 10 | Pair | **Live updates** in the React console: replace polling with Server-Sent Events from FastAPI for the agent trace. | Trace steps appear without polling |
 | 11 | DIY | **Deploy** to a VM (GitHub Student Pack credits) with `deploy/docker-compose.prod.yml`, then record a 3-minute demo video. | Live URL in README |
 
 ## Using Claude Code well here

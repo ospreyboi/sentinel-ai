@@ -14,8 +14,8 @@ dev-mcp:   ## run MCP server from source (hot edit)
 	python -m mcp_server.server
 dev-api:
 	uvicorn backend.main:app --reload --port 8000
-dev-ui:
-	streamlit run frontend/app.py
+dev-ui:    ## React console with hot reload on :8501 (proxies /api to :8000)
+	cd frontend && npm install && npm run dev
 test:
 	pytest -q
 test-int:  ## needs `make db` and a seeded DB
@@ -23,4 +23,4 @@ test-int:  ## needs `make db` and a seeded DB
 eval:
 	EMBEDDING_BACKEND=hash python -m evaluation.metrics
 lint:
-	ruff check . && ruff format --check .
+	ruff check . && ruff format --check . && cd frontend && npm run typecheck
