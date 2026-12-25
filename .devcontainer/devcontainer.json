@@ -5,7 +5,7 @@
     "ghcr.io/devcontainers/features/docker-in-docker:2": {},
     "ghcr.io/devcontainers/features/node:1": { "version": "22" }
   },
-  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  "hostRequirements": { "cpus": 4, "memory": "8gb" },
   "forwardPorts": [8501, 8000, 8001, 5432],
   "portsAttributes": {
     "8501": { "label": "SOC Dashboard", "onAutoForward": "openBrowser" },
