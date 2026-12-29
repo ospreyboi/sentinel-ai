@@ -99,7 +99,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Any]:
             "ip_reputation": {},
         }
         errors, calls = [], 0
-        async with deps.tools.connect() as t:
+        async with deps.tools.connect(tenant=state.get("tenant")) as t:
 
             async def safe(name: str, args: dict) -> dict | None:
                 nonlocal calls
@@ -200,7 +200,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Any]:
             ("severity confidence human review requirement", 1),
         ]
         found, errors = {}, []
-        async with deps.tools.connect() as t:
+        async with deps.tools.connect(tenant=state.get("tenant")) as t:
             for q, k in queries:
                 try:
                     for p in (await t.call("search_security_policies", {"query": q, "k": k}))["results"]:
@@ -258,7 +258,7 @@ def make_nodes(deps: AgentDeps) -> dict[str, Any]:
             "affected_user_id": a.get("user_id"),
             "event_ids": list(dict.fromkeys(ids)),
         }
-        async with deps.tools.connect() as t:
+        async with deps.tools.connect(tenant=state.get("tenant")) as t:
             incident = await t.call("create_security_incident", args)  # idempotent server-side
         return {
             "incident": incident,

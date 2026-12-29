@@ -1,10 +1,21 @@
-# Local / demo stack:  docker compose up --build   then   docker compose run --rm seed
+# Local / demo stack:
+#   docker compose up --build                 (runs migrations first, then the services)
+#   docker compose run --rm seed              (demo data; demo sign-ins only if DEMO_MODE=true)
+#   docker compose run --rm migrate python -m scripts.users create-admin
+#
+# Two database accounts:
+#   sentinel      schema owner: used ONLY by `migrate` and `seed` (DDL, TRUNCATE)
+#   sentinel_app  created by `migrate`: rows only, no DDL, append-only audit log (api + mcp)
+x-owner-db: &owner-db
+  DATABASE_URL: postgresql+psycopg://sentinel:${POSTGRES_PASSWORD:-sentinel}@db:5432/sentinel
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:-sentinel_app_dev}
+
 x-app: &app
   build: .
   image: sentinel-ai:latest
   env_file: [.env]
-  environment:
-    DATABASE_URL: postgresql+psycopg://sentinel:sentinel@db:5432/sentinel
+  environment: &app-env
+    DATABASE_URL: postgresql+psycopg://sentinel_app:${APP_DB_PASSWORD:-sentinel_app_dev}@db:5432/sentinel
     MCP_URL: http://mcp:8001/mcp
     BACKEND_URL: http://api:8000
   restart: unless-stopped
@@ -14,20 +25,28 @@ services:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: sentinel
-      POSTGRES_PASSWORD: sentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sentinel}
       POSTGRES_DB: sentinel
     volumes: [pgdata:/var/lib/postgresql/data]
-    ports: ["5432:5432"]          # dev only; removed in deploy/docker-compose.prod.yml
+    ports: ["127.0.0.1:5432:5432"]   # dev only, localhost only; removed in deploy/docker-compose.prod.yml
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sentinel"]
       interval: 5s
       retries: 10
 
+  migrate:                         # one-shot: schema upgrade + app account; api/mcp wait for it
+    <<: *app
+    environment: { <<: [*app-env, *owner-db] }
+    command: ["python", "-m", "scripts.migrate"]
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+
   mcp:
     <<: *app
     command: ["python", "-m", "mcp_server.server"]
-    depends_on: { db: { condition: service_healthy } }
-    ports: ["8001:8001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    ports: ["127.0.0.1:8001:8001"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 10s
@@ -35,11 +54,17 @@ services:
 
   api:
     <<: *app
-    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    # --proxy-headers: trust X-Forwarded-For from nginx so login throttling sees the real client IP
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--proxy-headers", "--forwarded-allow-ips", "*"]
     depends_on:
-      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       mcp: { condition: service_healthy }
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 10s
+      retries: 10
 
   ui:                              # React console, served by nginx, proxies /api to the backend
     build: ./frontend
@@ -50,8 +75,10 @@ services:
 
   seed:                            # one-off: docker compose run --rm seed
     <<: *app
+    environment: { <<: [*app-env, *owner-db] }
     command: ["python", "-m", "scripts.seed"]
-    depends_on: { db: { condition: service_healthy } }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     restart: "no"
     profiles: ["tools"]
 

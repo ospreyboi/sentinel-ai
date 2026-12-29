@@ -2,3 +2,5 @@
 pytest>=9,<10
 pytest-asyncio>=1.5,<2
 ruff>=0.17
+bandit>=1.8
+pip-audit>=2.7

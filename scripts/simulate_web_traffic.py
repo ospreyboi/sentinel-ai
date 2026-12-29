@@ -52,7 +52,8 @@ def main() -> None:
     ap.add_argument("--url", default="http://localhost:8000")
     ap.add_argument("--token", default=get_settings().ingest_token)
     a = ap.parse_args()
-    rng = random.Random(1)
+    # reproducible fake traffic, not a security use of randomness
+    rng = random.Random(1)  # nosec B311
     with httpx.Client(base_url=a.url, headers={"X-Ingest-Token": a.token}, timeout=10) as c:
         for _ in range(30):  # normal visitors browsing
             ip, cc = rng.choice(VISITORS)

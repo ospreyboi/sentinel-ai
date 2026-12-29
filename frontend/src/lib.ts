@@ -131,10 +131,19 @@ export const INDICATOR_LABEL: Record<string, string> = {
 };
 
 export const ROLE_LABEL: Record<string, string> = {
+  admin: "Admin",
+  analyst: "Analyst",
+  viewer: "Viewer",
+  ai_agent: "AI agent",
+  analyst_console: "Console service",
+  // older audit rows (before Milestone 1)
   soc_l1: "L1 analyst",
   soc_l2: "L2 analyst",
   soc_manager: "SOC manager",
 };
+
+export const can = (me: { permissions: string[] } | null | undefined, permission: string) =>
+  !!me && me.permissions.includes(permission);
 
 export const STEP_LABEL: Record<string, string> = {
   ingest_alert: "Validate alert",

@@ -17,17 +17,17 @@ from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from core.analytics import build_user_profile, is_internal_ip, parse_ts
-from core.config import get_settings
 from core.database import session_scope
 from core.models import (
+    Employee,
     Endpoint,
     Incident,
     IncidentEvent,
     SecurityEvent,
     ThreatIndicator,
-    User,
 )
 from mcp_server.permissions import ToolPermissionError, guarded
+from mcp_server.tenancy import current_tenant
 
 Severity = Literal["low", "medium", "high", "critical"]
 EventType = Literal[
@@ -44,7 +44,7 @@ EventType = Literal[
 
 
 def _tenant() -> str:
-    return get_settings().tenant_id
+    return current_tenant()  # from X-Tenant (see tenancy.py), never from tool arguments
 
 
 def event_to_dict(e: SecurityEvent) -> dict:
@@ -141,7 +141,7 @@ def register_tools(mcp: FastMCP) -> None:
         with guarded("get_user_activity", "read_users", {"user_id": user_id}, target=user_id):
             ts = parse_ts(as_of) if as_of else datetime.now(UTC)
             with session_scope() as s:
-                u = s.scalar(select(User).where(User.id == user_id, User.tenant_id == _tenant()))
+                u = s.scalar(select(Employee).where(Employee.id == user_id, Employee.tenant_id == _tenant()))
                 rows = s.scalars(
                     select(SecurityEvent).where(
                         SecurityEvent.tenant_id == _tenant(),
@@ -155,7 +155,6 @@ def register_tools(mcp: FastMCP) -> None:
                     {
                         "user_id": u.id,
                         "department": u.department,
-                        "role": u.role,
                         "home_location": u.home_location,
                     }
                     if u

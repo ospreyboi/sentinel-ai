@@ -7,7 +7,6 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from core.config import get_settings
-from core.models import Base
 
 engine = create_engine(get_settings().database_url, pool_pre_ping=True, pool_size=5, max_overflow=5)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
@@ -27,28 +26,21 @@ def session_scope() -> Iterator[Session]:
         session.close()
 
 
-_AUDIT_TRIGGER_FN = """
-CREATE OR REPLACE FUNCTION audit_logs_append_only() RETURNS trigger AS $$
-BEGIN
-  RAISE EXCEPTION 'audit_logs is append-only';
-END;
-$$ LANGUAGE plpgsql
-"""
+class SchemaOutOfDate(RuntimeError):
+    pass
 
 
-def init_db() -> None:
-    """Create extension, tables, and the append-only trigger. Safe to run repeatedly."""
-    with engine.begin() as conn:
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    Base.metadata.create_all(engine)
-    with engine.begin() as conn:
-        # v0.3 migration: widen security_events.status for web-sensor rule lists (no-op if done).
-        conn.execute(text("ALTER TABLE security_events ALTER COLUMN status TYPE varchar(120)"))
-        conn.execute(text(_AUDIT_TRIGGER_FN))
-        conn.execute(text("DROP TRIGGER IF EXISTS audit_logs_no_change ON audit_logs"))
-        conn.execute(
-            text(
-                "CREATE TRIGGER audit_logs_no_change BEFORE UPDATE OR DELETE ON audit_logs "
-                "FOR EACH ROW EXECUTE FUNCTION audit_logs_append_only()"
-            )
-        )
+def assert_schema_current() -> None:
+    """Fail fast at startup if migrations were not applied (they are a separate deploy step:
+    `python -m scripts.migrate`). The app never changes the schema by itself."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+    try:
+        with engine.connect() as conn:
+            current = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    except Exception as exc:  # table missing = never migrated
+        raise SchemaOutOfDate("database not migrated: run `python -m scripts.migrate`") from exc
+    if current != head:
+        raise SchemaOutOfDate(f"database at {current}, code expects {head}: run `python -m scripts.migrate`")

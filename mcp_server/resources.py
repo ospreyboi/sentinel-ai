@@ -10,13 +10,12 @@ import json
 from mcp.server.fastmcp import FastMCP
 from sqlalchemy import select
 
-from core.config import get_settings
 from core.database import session_scope
-from core.models import Document, DocumentChunk, Incident, ThreatIndicator, User
+from core.models import Document, DocumentChunk, Employee, Incident, ThreatIndicator
+from mcp_server.tenancy import current_tenant
 
 
 def register_resources(mcp: FastMCP) -> None:
-    tenant = get_settings().tenant_id
 
     @mcp.resource("security://policies/{document_id}", mime_type="text/markdown")
     def policy(document_id: str) -> str:
@@ -37,12 +36,13 @@ def register_resources(mcp: FastMCP) -> None:
     def user(user_id: str) -> str:
         """Minimised user record (no email)."""
         with session_scope() as s:
-            u = s.scalar(select(User).where(User.id == user_id, User.tenant_id == tenant))
+            u = s.scalar(
+                select(Employee).where(Employee.id == user_id, Employee.tenant_id == current_tenant())
+            )
             data = (
                 {
                     "user_id": u.id,
                     "department": u.department,
-                    "role": u.role,
                     "home_location": u.home_location,
                 }
                 if u
@@ -53,7 +53,9 @@ def register_resources(mcp: FastMCP) -> None:
     @mcp.resource("security://incidents/{incident_id}", mime_type="application/json")
     def incident(incident_id: str) -> str:
         with session_scope() as s:
-            i = s.scalar(select(Incident).where(Incident.id == incident_id, Incident.tenant_id == tenant))
+            i = s.scalar(
+                select(Incident).where(Incident.id == incident_id, Incident.tenant_id == current_tenant())
+            )
             if i is None:
                 return json.dumps({"found": False})
             return json.dumps(

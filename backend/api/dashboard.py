@@ -1,8 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 
-from backend.auth import Analyst, current_analyst, require
-from core.config import get_settings
+from backend.auth.permissions import Principal, require
 from core.database import session_scope
 from core.models import AuditLog, Incident, Investigation, SecurityEvent
 
@@ -10,8 +9,8 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 
 
 @router.get("/stats")
-def stats(_: Analyst = Depends(current_analyst)) -> dict:
-    t = get_settings().tenant_id
+def stats(principal: Principal = Depends(require("view_incidents"))) -> dict:
+    t = principal.tenant
     with session_scope() as s:
         by_status = dict(
             s.execute(
@@ -46,11 +45,11 @@ def stats(_: Analyst = Depends(current_analyst)) -> dict:
 
 
 @router.get("/audit")
-def audit(limit: int = 200, _: Analyst = Depends(require("view_audit"))) -> list[dict]:
+def audit(limit: int = 200, principal: Principal = Depends(require("view_audit"))) -> list[dict]:
     with session_scope() as s:
         rows = s.scalars(
             select(AuditLog)
-            .where(AuditLog.tenant_id == get_settings().tenant_id)
+            .where(AuditLog.tenant_id == principal.tenant)
             .order_by(AuditLog.id.desc())
             .limit(min(limit, 1000))
         )

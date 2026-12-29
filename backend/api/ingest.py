@@ -4,6 +4,8 @@ What happens to each request, in order:
   1. Check the shared secret (X-Ingest-Token) and a simple rate limit.
   2. Validate the body (WebRequestIn) and run the detection rules (ingestion/web.py).
   3. Store it as a security_event: event_type "http_request", or "web_attack" if a rule fired.
+  Organization: until per-site tokens exist (Milestone 3), every site reports into the default
+  organization (settings.tenant_id).
   4. If a rule fired, create ONE alert per IP per 10-minute window. Scanners send many probes
      within seconds, so the investigation starts after a short settle delay (web_settle_s) and
      its evidence window ends after that delay: the agent sees the whole burst, not just probe #1.
@@ -45,9 +47,9 @@ def _check_rate_limit() -> None:
     _recent.append(now)
 
 
-async def _start_after(runner, delay_s: int, inv_id: str, alert: dict) -> None:
+async def _start_after(runner, delay_s: int, inv_id: str, alert: dict, tenant: str) -> None:
     await asyncio.sleep(delay_s)  # non-blocking: other requests keep being served meanwhile
-    await runner.start(inv_id, alert)
+    await runner.start(inv_id, alert, tenant)
 
 
 def alert_id_for(ip: str, at: datetime, bucket_min: int) -> str:
@@ -100,7 +102,7 @@ def ingest_web(
         source_ip=body.ip,
         source_system=f"web-sensor:{body.site}"[:50],
     )
-    inv_id, _, duplicate = create_investigation(alert, submitted_by="web-sensor")
+    inv_id, _, duplicate = create_investigation(alert, submitted_by="web-sensor", tenant=s.tenant_id)
     if not duplicate:
         write_audit(
             actor="ingest:web-sensor",
@@ -108,9 +110,10 @@ def ingest_web(
             action="alert:web",
             target=alert.alert_id,
             details={"investigation_id": inv_id, "rules": [h.rule for h in hits], "site": body.site},
+            tenant_id=s.tenant_id,
         )
         background.add_task(
-            _start_after, request.app.state.runner, s.web_settle_s, inv_id, alert.model_dump()
+            _start_after, request.app.state.runner, s.web_settle_s, inv_id, alert.model_dump(), s.tenant_id
         )
     return {"stored": event_id, "detections": [h.rule for h in hits], "alert_id": alert.alert_id}
 

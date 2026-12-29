@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { Empty, Panel, SeverityLabel, StatusText } from "../components/bits";
+import { useSession } from "../context";
 import { fmtAgo, sentence } from "../lib";
 import type { InvestigationRow, Severity, Stats } from "../types";
 
@@ -29,7 +30,7 @@ export function Overview({
       <header className="page-head">
         <div>
           <h1 className="page-title">Overview</h1>
-          <p className="page-sub">Tenant acme · synthetic telemetry</p>
+          <p className="page-sub">{useSession().me?.organization.name ?? "Organization"} · synthetic telemetry</p>
         </div>
       </header>
 

@@ -29,7 +29,8 @@ POINTS = {
     "suspicious_ip_reputation": 25,
     "new_device": 10,
     "related_endpoint_alert": 15,
-    "password_spray_source": 15,
+    # a risk weight, not a credential (bandit B105 false positive)
+    "password_spray_source": 15,  # nosec B105
     "web_attack_signature": 30,
     "request_burst": 15,
 }

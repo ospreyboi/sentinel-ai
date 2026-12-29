@@ -26,6 +26,7 @@ class Alert(BaseModel):
 class InvestigationState(TypedDict, total=False):
     # input
     investigation_id: str
+    tenant: str  # organization slug, set by the backend from the authenticated context
     alert: dict[str, Any]
     # classification
     alert_category: str

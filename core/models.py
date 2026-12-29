@@ -1,5 +1,11 @@
 """SQLAlchemy ORM models. Structured security data lives in normal SQL tables;
-only policy-document chunks carry vector embeddings (pgvector)."""
+only policy-document chunks carry vector embeddings (pgvector).
+
+Schema changes go through Alembic migrations (migrations/versions/), never create_all.
+
+Tenancy: every data table has tenant_id = organizations.slug (e.g. "acme"). Queries must take
+the tenant from the authenticated principal (backend/auth.py), never from the request body.
+"""
 
 import uuid
 from datetime import datetime
@@ -9,6 +15,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -17,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -36,24 +44,85 @@ class Base(DeclarativeBase):
     pass
 
 
+# --------------------------------------------------------------------------- identity & access
+class Organization(Base):
+    """A customer/tenant. Its slug is the tenant_id stored on every data row."""
+
+    __tablename__ = "organizations"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(150))
+    slug: Mapped[str] = mapped_column(String(50), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class User(Base):
-    """Employees (investigation subjects) and SOC analysts (system users)."""
+    """A person who signs in to SentinelAI (analyst, admin, viewer). Not an employee being watched."""
 
     __tablename__ = "users"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(255))  # stored lower-case
+    full_name: Mapped[str | None] = mapped_column(String(120))
+    password_hash: Mapped[str] = mapped_column(Text)  # Argon2id, never returned by the API
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    __table_args__ = (Index("uq_users_email_lower", func.lower(email), unique=True),)
+
+
+ROLES = ("admin", "analyst", "viewer")
+
+
+class OrganizationMembership(Base):
+    """Which organization a user belongs to, and their role there (one user, many orgs)."""
+
+    __tablename__ = "organization_memberships"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        CheckConstraint("role IN ('admin', 'analyst', 'viewer')", name="valid_membership_role"),
+        UniqueConstraint("organization_id", "user_id", name="unique_org_user"),
+    )
+
+
+class UserSession(Base):
+    """A signed-in browser. Only SHA-256 hashes of the session and CSRF tokens are stored."""
+
+    __tablename__ = "user_sessions"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    csrf_token_hash: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ip_address: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(300))
+    __table_args__ = (CheckConstraint("expires_at > created_at", name="valid_session_expiry"),)
+
+
+# --------------------------------------------------------------------------- monitored environment
+class Employee(Base):
+    """A person whose activity is monitored (an investigation subject, e.g. U1042)."""
+
+    __tablename__ = "employees"
     id: Mapped[str] = mapped_column(String(50), primary_key=True)
-    tenant_id: Mapped[str] = mapped_column(String(50), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("organizations.slug"), index=True)
     name: Mapped[str] = mapped_column(String(120))
     email: Mapped[str] = mapped_column(String(200))
     department: Mapped[str] = mapped_column(String(80))
-    role: Mapped[str] = mapped_column(String(30), default="employee")
     home_location: Mapped[str | None] = mapped_column(String(80))
-    api_key_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
 
 
 class Endpoint(Base):
     __tablename__ = "endpoints"
     id: Mapped[str] = mapped_column(String(50), primary_key=True)
-    tenant_id: Mapped[str] = mapped_column(String(50), index=True)
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("organizations.slug"), index=True)
     hostname: Mapped[str] = mapped_column(String(120))
     owner_user_id: Mapped[str | None] = mapped_column(String(50))
     os: Mapped[str] = mapped_column(String(50))
@@ -66,7 +135,7 @@ class SecurityEvent(Base):
 
     __tablename__ = "security_events"
     event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    tenant_id: Mapped[str] = mapped_column(String(50))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("organizations.slug"))
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(20))
     event_type: Mapped[str] = mapped_column(String(50))
@@ -102,7 +171,7 @@ class ThreatIndicator(Base):
 class Incident(Base):
     __tablename__ = "incidents"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    tenant_id: Mapped[str] = mapped_column(String(50))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("organizations.slug"))
     source_alert_id: Mapped[str] = mapped_column(String(64))
     title: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
@@ -136,7 +205,7 @@ class Investigation(Base):
 
     __tablename__ = "investigations"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
-    tenant_id: Mapped[str] = mapped_column(String(50))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("organizations.slug"))
     alert_id: Mapped[str] = mapped_column(String(64))
     alert: Mapped[dict] = mapped_column(JSONType)
     status: Mapped[str] = mapped_column(String(30), default="queued")
@@ -167,13 +236,13 @@ class AnalystApproval(Base):
 
 
 class AuditLog(Base):
-    """Append-only (a DB trigger blocks UPDATE/DELETE, see database.init_db)."""
+    """Append-only: a trigger (migration 0001) makes the database reject UPDATE and DELETE."""
 
     __tablename__ = "audit_logs"
     id: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
     )
-    tenant_id: Mapped[str] = mapped_column(String(50))
+    tenant_id: Mapped[str] = mapped_column(ForeignKey("organizations.slug"))
     actor: Mapped[str] = mapped_column(String(80))
     actor_role: Mapped[str | None] = mapped_column(String(30))
     action: Mapped[str] = mapped_column(String(80))
@@ -181,7 +250,13 @@ class AuditLog(Base):
     success: Mapped[bool] = mapped_column(Boolean, default=True)
     latency_ms: Mapped[float | None] = mapped_column(Float)
     details: Mapped[dict | None] = mapped_column(JSONType)
+    actor_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))  # signed-in user, if any
+    request_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    __table_args__ = (
+        Index("ix_audit_tenant_created", "tenant_id", "created_at"),
+        Index("ix_audit_action_created", "action", "created_at"),  # login throttling lookups
+    )
 
 
 class Document(Base):

@@ -7,7 +7,10 @@ requires-python = ">=3.12"
 pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["integration: needs Postgres + running services (RUN_INTEGRATION=1)"]
+markers = [
+  "integration: needs Postgres + running services (RUN_INTEGRATION=1)",
+  "db: needs a reachable Postgres; uses the separate TEST_DATABASE_URL database",
+]
 
 [tool.ruff]
 line-length = 110
@@ -18,4 +21,9 @@ select = ["E", "F", "I", "B", "UP", "S"]
 ignore = ["S101", "S311", "B008"]  # assert in tests; random for synthetic data; FastAPI Depends
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S", "B017"]
+"tests/**" = ["S", "B017", "E501"]
+
+[tool.bandit]
+exclude_dirs = ["tests", "frontend", "evaluation"]
+# B608: SQL built with f-strings only for identifiers checked against a regex (scripts/migrate.py)
+skips = ["B608"]

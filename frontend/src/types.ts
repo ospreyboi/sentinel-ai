@@ -2,12 +2,23 @@
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
+export type Role = "admin" | "analyst" | "viewer";
+
 export interface Me {
   id: string;
-  name: string;
-  role: string;
+  email: string;
+  full_name: string | null;
+  organization: { id: string; name: string; slug: string };
+  role: Role;
   permissions: string[];
   can_approve_severities: string[];
+  memberships: { organization_id: string; organization_name: string; slug: string; role: Role }[];
+}
+
+export interface AuthOptions {
+  demo_mode: boolean;
+  demo_password?: string | null;
+  demo_accounts?: { email: string; role: Role; label?: string }[];
 }
 
 export interface Alert {

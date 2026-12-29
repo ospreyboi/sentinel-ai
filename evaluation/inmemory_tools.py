@@ -73,7 +73,7 @@ class InMemoryTools:
         self.calls: list[tuple[str, dict]] = []
 
     @asynccontextmanager
-    async def connect(self):
+    async def connect(self, tenant=None):
         yield self
 
     async def call(self, name: str, args: dict) -> dict:
@@ -113,7 +113,6 @@ class InMemoryTools:
             {
                 "user_id": u["id"],
                 "department": u["department"],
-                "role": u["role"],
                 "home_location": u["home_location"],
             }
             if u

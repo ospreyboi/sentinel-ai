@@ -1,8 +1,13 @@
+"""Read endpoints for investigations and incidents.
+
+Tenant isolation: every query filters by principal.tenant. Asking for another organization's
+investigation returns 404 (not 403), so IDs from other tenants cannot be probed.
+"""
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 
-from backend.auth import Analyst, current_analyst
-from core.config import get_settings
+from backend.auth.permissions import Principal, require
 from core.database import session_scope
 from core.models import Incident, Investigation
 
@@ -28,25 +33,11 @@ def _row(i: Investigation) -> dict:
     }
 
 
-@router.get("/me")
-def me(analyst: Analyst = Depends(current_analyst)) -> dict:
-    """Who the API key belongs to, and what that role may do (drives the UI)."""
-    from core.security import APPROVAL_LIMITS, ROLE_PERMISSIONS
-
-    return {
-        "id": analyst.id,
-        "name": analyst.name,
-        "role": analyst.role,
-        "permissions": sorted(ROLE_PERMISSIONS.get(analyst.role, set())),
-        "can_approve_severities": sorted(APPROVAL_LIMITS.get(analyst.role, set())),
-    }
-
-
 @router.get("/investigations")
 def list_investigations(
-    status: str | None = None, limit: int = 100, _: Analyst = Depends(current_analyst)
+    status: str | None = None, limit: int = 100, principal: Principal = Depends(require("view_incidents"))
 ) -> list[dict]:
-    stmt = select(Investigation).where(Investigation.tenant_id == get_settings().tenant_id)
+    stmt = select(Investigation).where(Investigation.tenant_id == principal.tenant)
     if status:
         stmt = stmt.where(Investigation.status == status)
     with session_scope() as s:
@@ -55,11 +46,13 @@ def list_investigations(
 
 
 @router.get("/investigations/{inv_id}")
-async def get_investigation(inv_id: str, request: Request, _: Analyst = Depends(current_analyst)) -> dict:
+async def get_investigation(
+    inv_id: str, request: Request, principal: Principal = Depends(require("view_incidents"))
+) -> dict:
     with session_scope() as s:
         inv = s.scalar(
             select(Investigation).where(
-                Investigation.id == inv_id, Investigation.tenant_id == get_settings().tenant_id
+                Investigation.id == inv_id, Investigation.tenant_id == principal.tenant
             )
         )
         if inv is None:
@@ -70,11 +63,11 @@ async def get_investigation(inv_id: str, request: Request, _: Analyst = Depends(
 
 
 @router.get("/incidents")
-def list_incidents(_: Analyst = Depends(current_analyst)) -> list[dict]:
+def list_incidents(principal: Principal = Depends(require("view_incidents"))) -> list[dict]:
     with session_scope() as s:
         rows = s.scalars(
             select(Incident)
-            .where(Incident.tenant_id == get_settings().tenant_id)
+            .where(Incident.tenant_id == principal.tenant)
             .order_by(Incident.created_at.desc())
             .limit(200)
         )

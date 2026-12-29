@@ -1,6 +1,11 @@
 """Human-in-the-loop approvals. Authorisation is enforced HERE (server-side), using the
-analyst's role and the investigation's deterministic severity - never the LLM's opinion
-and never just a disabled button in the UI."""
+caller's role and the investigation's deterministic severity - never the LLM's opinion
+and never just a disabled button in the UI.
+
+  admin    decides findings of any severity
+  analyst  decides low and medium only ("restricted remediation")
+  viewer   cannot decide (no `decide` permission)
+"""
 
 from typing import Literal
 
@@ -9,9 +14,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
-from backend.auth import Analyst, require
+from backend.auth.permissions import Principal, require
 from core.audit import write_audit
-from core.config import get_settings
 from core.database import session_scope
 from core.models import AnalystApproval, Incident, Investigation
 from core.security import can_approve
@@ -25,14 +29,11 @@ class DecisionIn(BaseModel):
 
 
 @router.get("/approvals")
-def pending(_: Analyst = Depends(require("approve_action"))) -> list[dict]:
+def pending(principal: Principal = Depends(require("view_incidents"))) -> list[dict]:
     with session_scope() as s:
         rows = s.scalars(
             select(Investigation)
-            .where(
-                Investigation.tenant_id == get_settings().tenant_id,
-                Investigation.status == "awaiting_approval",
-            )
+            .where(Investigation.tenant_id == principal.tenant, Investigation.status == "awaiting_approval")
             .order_by(Investigation.created_at)
         )
         return [
@@ -51,37 +52,40 @@ def pending(_: Analyst = Depends(require("approve_action"))) -> list[dict]:
 
 @router.post("/investigations/{inv_id}/decision")
 async def decide(
-    inv_id: str, body: DecisionIn, request: Request, analyst: Analyst = Depends(require("approve_action"))
+    inv_id: str, body: DecisionIn, request: Request, principal: Principal = Depends(require("decide"))
 ) -> dict:
     def check_and_record() -> None:
         with session_scope() as s:
             inv = s.scalar(
                 select(Investigation)
-                .where(Investigation.id == inv_id, Investigation.tenant_id == get_settings().tenant_id)
-                .with_for_update()
-            )  # row lock: two analysts can't both decide
-            if inv is None:
+                .where(Investigation.id == inv_id, Investigation.tenant_id == principal.tenant)
+                .with_for_update()  # row lock: two analysts can't both decide
+            )
+            if inv is None:  # also the answer for another organization's investigation
                 raise HTTPException(404, "investigation not found")
             if inv.status != "awaiting_approval":
                 raise HTTPException(409, f"investigation is '{inv.status}', not awaiting approval")
-            if not can_approve(analyst.role, inv.severity or "critical"):
+            if not can_approve(principal.role, inv.severity or "critical"):
                 write_audit(
-                    actor=f"analyst:{analyst.id}",
-                    actor_role=analyst.role,
+                    actor=principal.actor,
+                    actor_role=principal.role,
                     action="approval:denied",
                     target=inv_id,
                     success=False,
                     details={"severity": inv.severity, "decision": body.decision},
+                    tenant_id=principal.tenant,
+                    actor_user_id=principal.user_id,
                 )
                 raise HTTPException(
-                    403, f"role '{analyst.role}' cannot decide on '{inv.severity}' findings; escalate to L2"
+                    403,
+                    f"role '{principal.role}' cannot decide '{inv.severity}' findings; escalate to an admin",
                 )
             s.add(
                 AnalystApproval(
                     investigation_id=inv_id,
                     incident_id=inv.incident_id,
-                    analyst_id=analyst.id,
-                    analyst_role=analyst.role,
+                    analyst_id=principal.user_id,
+                    analyst_role=principal.role,
                     decision=body.decision,
                     comments=body.comments,
                 )
@@ -91,21 +95,24 @@ async def decide(
                 if inc is not None:
                     inc.status = "confirmed" if body.decision == "approve" else "dismissed"
             inv.status = "resuming"
+            write_audit(  # same transaction as the decision itself
+                actor=principal.actor,
+                actor_role=principal.role,
+                action=f"approval:{body.decision}",
+                target=inv_id,
+                details={"comments": body.comments},
+                tenant_id=principal.tenant,
+                actor_user_id=principal.user_id,
+                session=s,
+            )
 
     await run_in_threadpool(check_and_record)
-    write_audit(
-        actor=f"analyst:{analyst.id}",
-        actor_role=analyst.role,
-        action=f"approval:{body.decision}",
-        target=inv_id,
-        details={"comments": body.comments},
-    )
     await request.app.state.runner.resume(
         inv_id,
         {
             "decision": body.decision,
-            "analyst_id": analyst.id,
-            "analyst_role": analyst.role,
+            "analyst_id": principal.email,
+            "analyst_role": principal.role,
             "comments": body.comments,
         },
     )

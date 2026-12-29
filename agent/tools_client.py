@@ -23,7 +23,7 @@ class BoundTools(Protocol):
 
 
 class ToolClient(Protocol):
-    def connect(self) -> Any: ...  # async context manager yielding BoundTools
+    def connect(self, tenant: str | None = None) -> Any: ...  # async ctx manager yielding BoundTools
 
 
 class _Session:
@@ -46,8 +46,11 @@ class MCPToolClient:
         self.url, self.token, self.timeout_s = url, token, timeout_s
 
     @asynccontextmanager
-    async def connect(self) -> AsyncIterator[_Session]:
+    async def connect(self, tenant: str | None = None) -> AsyncIterator[_Session]:
+        """`tenant` comes from the investigation (backend, authenticated context), never the LLM."""
         headers = {"Authorization": f"Bearer {self.token}"}
+        if tenant:
+            headers["X-Tenant"] = tenant
         async with streamablehttp_client(self.url, headers=headers, timeout=self.timeout_s) as (
             read,
             write,

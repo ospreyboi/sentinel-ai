@@ -1,55 +1,59 @@
-import { FileWarning, Gavel, Inbox, LayoutDashboard, Plus, ScrollText } from "lucide-react";
+import { FileWarning, Gavel, Inbox, LayoutDashboard, LogOut, Plus, ScrollText } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, setApiKey } from "./api";
+import { api, setUnauthorizedHandler } from "./api";
 import { Kbd } from "./components/bits";
 import { NewAlertDrawer, ShortcutsDialog } from "./components/overlays";
-import { DEMO_ANALYSTS, SessionContext, ToastProvider } from "./context";
-import { ROLE_LABEL, useHotkeys, usePoll, useRoute } from "./lib";
+import { SessionContext, ToastProvider, useToast } from "./context";
+import { can, ROLE_LABEL, useHotkeys, usePoll, useRoute } from "./lib";
 import { Overview } from "./pages/Overview";
 import { Queue, type QueueFilter } from "./pages/Queue";
 import { Audit, Incidents } from "./pages/Records";
+import { SignIn } from "./pages/SignIn";
 import type { Me } from "./types";
 
-const STORAGE_KEY = "sentinel.analyst";
-
-function loadKey() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) ?? DEMO_ANALYSTS[0].key;
-  } catch {
-    return DEMO_ANALYSTS[0].key;
-  }
-}
-
 export default function App() {
-  const [key, setKey] = useState(loadKey);
-  setApiKey(key);
-  const changeKey = (k: string) => {
-    setApiKey(k);
-    setKey(k);
-    try {
-      localStorage.setItem(STORAGE_KEY, k);
-    } catch {
-      /* storage unavailable: session-only */
-    }
-  };
+  // undefined = still checking the session cookie, null = signed out
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [notice, setNotice] = useState<string | undefined>();
+
+  useEffect(() => {
+    api.me().then(setMe, () => setMe(null));
+    setUnauthorizedHandler(() => {
+      setNotice("Your session ended. Sign in again");
+      setMe(null);
+    });
+  }, []);
+
+  if (me === undefined) return <div className="signin" aria-busy="true" />;
   return (
     <ToastProvider>
-      {/* Remount on analyst change so every view refetches with the new role */}
-      <Console key={key} apiKey={key} onKey={changeKey} />
+      {me === null ? (
+        <SignIn notice={notice} onSignedIn={(m) => { setNotice(undefined); setMe(m); }} />
+      ) : (
+        // Remount per user so every view refetches with the new role
+        <Console key={me.id} me={me} onSignedOut={() => { setNotice(undefined); setMe(null); }} />
+      )}
     </ToastProvider>
   );
 }
 
-function Console({ apiKey, onKey }: { apiKey: string; onKey: (k: string) => void }) {
+function Console({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [route, go] = useRoute();
-  const [me, setMe] = useState<Me | null>(null);
   const [newAlert, setNewAlert] = useState(false);
   const [help, setHelp] = useState(false);
   const gPending = useRef(0);
+  const toast = useToast();
+  const mayInvestigate = can(me, "investigate");
 
-  useEffect(() => {
-    api.me().then(setMe, () => setMe(null));
-  }, [apiKey]);
+  const signOut = async (everywhere: boolean) => {
+    try {
+      await (everywhere ? api.logoutAll() : api.logout());
+    } catch {
+      /* already signed out server-side: fall through */
+    }
+    if (everywhere) toast("Signed out on every device", "positive");
+    onSignedOut();
+  };
 
   const inv = usePoll(api.investigations, 3000);
   const stats = usePoll(api.stats, 5000);
@@ -71,7 +75,7 @@ function Console({ apiKey, onKey }: { apiKey: string; onKey: (k: string) => void
   };
   useHotkeys(
     {
-      n: () => setNewAlert(true),
+      n: () => mayInvestigate && setNewAlert(true),
       "?": () => setHelp(true),
       g: () => (gPending.current = Date.now()),
       o: nav("overview"),
@@ -94,9 +98,11 @@ function Console({ apiKey, onKey }: { apiKey: string; onKey: (k: string) => void
             <span>SentinelAI</span>
           </div>
 
-          <button type="button" className="btn btn-primary btn-block" onClick={() => setNewAlert(true)}>
-            <Plus size={16} strokeWidth={1.5} /> New alert <Kbd>N</Kbd>
-          </button>
+          {mayInvestigate && (
+            <button type="button" className="btn btn-primary btn-block" onClick={() => setNewAlert(true)}>
+              <Plus size={16} strokeWidth={1.5} /> New alert <Kbd>N</Kbd>
+            </button>
+          )}
 
           <nav className="nav">
             <p className="nav-label">Triage</p>
@@ -113,23 +119,31 @@ function Console({ apiKey, onKey }: { apiKey: string; onKey: (k: string) => void
             <NavItem icon={<FileWarning size={16} strokeWidth={1.5} />} active={route.page === "incidents"} onClick={() => go("incidents")}>
               Incidents
             </NavItem>
-            <NavItem icon={<ScrollText size={16} strokeWidth={1.5} />} active={route.page === "audit"} onClick={() => go("audit")}>
-              Audit log
-            </NavItem>
+            {can(me, "view_audit") && (
+              <NavItem icon={<ScrollText size={16} strokeWidth={1.5} />} active={route.page === "audit"} onClick={() => go("audit")}>
+                Audit log
+              </NavItem>
+            )}
           </nav>
 
           <div className="sidebar-foot">
-            <label className="field-label" htmlFor="analyst">Signed in as</label>
-            <select id="analyst" className="select" value={apiKey} onChange={(e) => onKey(e.target.value)}>
-              {DEMO_ANALYSTS.map((a) => (
-                <option key={a.key} value={a.key}>{a.label}</option>
-              ))}
-            </select>
-            {me && (
-              <p className="role-note">
-                {ROLE_LABEL[me.role]} · decides {me.can_approve_severities.length === 4 ? "all severities" : me.can_approve_severities.join(", ")}
-              </p>
-            )}
+            <div className="whoami">
+              <span className="whoami-name">{me.full_name ?? me.email}</span>
+              <span className="whoami-meta">{ROLE_LABEL[me.role] ?? me.role} · {me.organization.name}</span>
+            </div>
+            <p className="role-note">
+              {me.can_approve_severities.length === 0
+                ? "Read-only access"
+                : `Decides ${me.can_approve_severities.length === 4 ? "all severities" : me.can_approve_severities.join(", ")}`}
+            </p>
+            <div className="signout-row">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => signOut(false)}>
+                <LogOut size={16} strokeWidth={1.5} /> Sign out
+              </button>
+              <button type="button" className="link-btn" onClick={() => signOut(true)}>
+                Sign out everywhere
+              </button>
+            </div>
             <div className="sys">
               <span className={`sys-dot${health.data ? " is-up" : ""}`} />
               <span>{health.data ? "API online" : "API unreachable"}</span>
@@ -161,11 +175,11 @@ function Console({ apiKey, onKey }: { apiKey: string; onKey: (k: string) => void
             />
           )}
           {route.page === "incidents" && <Incidents />}
-          {route.page === "audit" && <Audit />}
+          {route.page === "audit" && can(me, "view_audit") && <Audit />}
         </main>
       </div>
 
-      {newAlert && (
+      {newAlert && mayInvestigate && (
         <NewAlertDrawer
           onClose={() => setNewAlert(false)}
           onCreated={(id) => {

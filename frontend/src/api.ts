@@ -1,5 +1,6 @@
 import type {
   Alert,
+  AuthOptions,
   AuditRow,
   Incident,
   InvestigationDetail,
@@ -20,22 +21,37 @@ export class ApiError extends Error {
   }
 }
 
-let apiKey = "";
-export function setApiKey(key: string) {
-  apiKey = key;
+// Sign-in uses two cookies set by the API:
+//   sentinel_session  HttpOnly: this code can never read it; the browser just sends it
+//   sentinel_csrf     readable: echoed in X-CSRF-Token on POSTs, which a forged
+//                     cross-site form cannot do (it cannot read our cookies)
+// The UI hides buttons a role cannot use, but that is only cosmetic: the server decides.
+function csrfToken(): string {
+  const m = document.cookie.match(/(?:^|;\s*)sentinel_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : "";
 }
 
-async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+let onUnauthorized: () => void = () => {};
+/** Called when any request comes back 401 (session expired, revoked or signed out elsewhere). */
+export function setUnauthorizedHandler(fn: () => void) {
+  onUnauthorized = fn;
+}
+
+async function req<T>(method: string, path: string, body?: unknown, quiet401 = false): Promise<T> {
   let res: Response;
+  const headers: Record<string, string> = body ? { "Content-Type": "application/json" } : {};
+  if (method !== "GET") headers["X-CSRF-Token"] = csrfToken();
   try {
     res = await fetch(`${BASE}${path}`, {
       method,
-      headers: { "X-API-Key": apiKey, ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers,
+      credentials: "include",
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError(0, "Backend unreachable");
   }
+  if (res.status === 401 && !quiet401) onUnauthorized();
   if (!res.ok) {
     let msg = res.statusText;
     try {
@@ -46,6 +62,7 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
     }
     throw new ApiError(res.status, msg);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
 
@@ -55,7 +72,11 @@ export const api = {
     if (!r.ok) throw new ApiError(r.status, "unhealthy");
     return (await r.json()) as { status: string; llm: string };
   },
-  me: () => req<Me>("GET", "/api/me"),
+  me: () => req<Me>("GET", "/api/auth/me", undefined, true),
+  authOptions: () => req<AuthOptions>("GET", "/api/auth/options", undefined, true),
+  login: (email: string, password: string) => req<Me>("POST", "/api/auth/login", { email, password }, true),
+  logout: () => req<void>("POST", "/api/auth/logout"),
+  logoutAll: () => req<void>("POST", "/api/auth/logout-all"),
   stats: () => req<Stats>("GET", "/api/stats"),
   investigations: () => req<InvestigationRow[]>("GET", "/api/investigations?limit=200"),
   investigation: (id: string) => req<InvestigationDetail>("GET", `/api/investigations/${id}`),

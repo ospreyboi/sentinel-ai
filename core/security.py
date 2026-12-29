@@ -1,56 +1,42 @@
-"""Role-based access control shared by the MCP server and the backend.
+"""Role-based access control shared by the backend and the MCP server.
 
 Rule: the LLM never decides what is allowed. These checks run in server code.
+
+Two kinds of roles:
+  * USER roles: people who sign in (organization_memberships.role): admin, analyst, viewer.
+  * SERVICE roles: machines calling the MCP server with a bearer token: ai_agent, analyst_console.
 """
 
-import hashlib
 import hmac
 
-# Permission matrix (see README "Security model").
-ROLE_PERMISSIONS: dict[str, set[str]] = {
-    "ai_agent": {
-        "read_logs",
-        "read_users",
-        "read_endpoints",
-        "read_threat_intel",
-        "read_incidents",
-        "search_policies",
-        "create_incident_draft",
-    },
-    "soc_l1": {
-        "read_logs",
-        "read_users",
-        "read_endpoints",
-        "read_threat_intel",
-        "read_incidents",
-        "search_policies",
-        "create_incident_draft",
-        "create_incident",
-        "approve_action",
-    },
-    "soc_l2": {
-        "read_logs",
-        "read_users",
-        "read_endpoints",
-        "read_threat_intel",
-        "read_incidents",
-        "search_policies",
-        "create_incident_draft",
-        "create_incident",
-        "approve_action",
-        "update_incident",
-        "close_incident",
-    },
+READ = {"view_incidents", "view_events"}
+
+USER_PERMISSIONS: dict[str, set[str]] = {
+    # Blueprint matrix:   view incidents/events | investigate | decide | manage analysts/sites | audit
+    "viewer": READ,
+    "analyst": READ | {"investigate", "decide"},
+    "admin": READ | {"investigate", "decide", "manage_users", "manage_sites", "view_audit"},
 }
-ROLE_PERMISSIONS["soc_manager"] = set(ROLE_PERMISSIONS["soc_l2"]) | {"view_audit"}
 
-ANALYST_ROLES = {"soc_l1", "soc_l2", "soc_manager"}
+SERVICE_PERMISSIONS: dict[str, set[str]] = {
+    # The AI agent: read evidence, create DRAFT incidents. Nothing else.
+    "ai_agent": {
+        "read_logs", "read_users", "read_endpoints", "read_threat_intel",
+        "read_incidents", "search_policies", "create_incident_draft",
+    },
+    # A trusted analyst tool (e.g. Claude Desktop pointed at the MCP server).
+    "analyst_console": {
+        "read_logs", "read_users", "read_endpoints", "read_threat_intel", "read_incidents",
+        "search_policies", "create_incident_draft", "create_incident", "update_incident", "close_incident",
+    },
+}  # fmt: skip
 
-# L1 analysts may only approve low/medium findings ("Limited" in the blueprint).
+ROLE_PERMISSIONS = {**USER_PERMISSIONS, **SERVICE_PERMISSIONS}
+
+# "Execute approved remediation: Analyst = Restricted" -> analysts decide low/medium findings only.
 APPROVAL_LIMITS: dict[str, set[str]] = {
-    "soc_l1": {"low", "medium"},
-    "soc_l2": {"low", "medium", "high", "critical"},
-    "soc_manager": {"low", "medium", "high", "critical"},
+    "analyst": {"low", "medium"},
+    "admin": {"low", "medium", "high", "critical"},
 }
 
 
@@ -60,10 +46,6 @@ def can(role: str | None, permission: str) -> bool:
 
 def can_approve(role: str | None, severity: str) -> bool:
     return role in APPROVAL_LIMITS and severity.lower() in APPROVAL_LIMITS[role]
-
-
-def hash_api_key(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()
 
 
 def constant_time_equals(a: str, b: str) -> bool:

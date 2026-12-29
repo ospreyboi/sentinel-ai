@@ -2,18 +2,6 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import type { Me, SecEvent } from "./types";
 
 // ------------------------------------------------------------------ session
-export interface DemoAnalyst {
-  key: string;
-  label: string;
-}
-
-// Demo API keys seeded by scripts/seed.py. Real deployments replace this with SSO.
-export const DEMO_ANALYSTS: DemoAnalyst[] = [
-  { key: import.meta.env.VITE_DEMO_KEY_L1 ?? "l1-demo-key", label: "Priya · L1 analyst" },
-  { key: import.meta.env.VITE_DEMO_KEY_L2 ?? "l2-demo-key", label: "Rahul · L2 analyst" },
-  { key: import.meta.env.VITE_DEMO_KEY_MANAGER ?? "mgr-demo-key", label: "Anita · SOC manager" },
-];
-
 export const SessionContext = createContext<{ me: Me | null }>({ me: null });
 export const useSession = () => useContext(SessionContext);
 

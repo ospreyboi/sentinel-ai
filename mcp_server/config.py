@@ -17,7 +17,7 @@ def token_table() -> dict[str, tuple[str, str]]:
     s = get_settings()
     return {
         s.mcp_agent_token: ("sentinel-agent", "ai_agent"),
-        s.mcp_analyst_token: ("analyst-console", "soc_l2"),
+        s.mcp_analyst_token: ("analyst-console", "analyst_console"),
     }
 
 

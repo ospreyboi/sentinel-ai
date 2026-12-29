@@ -12,7 +12,7 @@ from langchain_core.documents import Document as LCDocument
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 from sqlalchemy import delete
 
-from core.database import init_db, session_scope
+from core.database import session_scope
 from core.models import Document, DocumentChunk
 from rag.embeddings import get_embeddings
 
@@ -93,5 +93,4 @@ def ingest_directory(directory: Path = POLICY_DIR) -> int:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    init_db()
     print(f"stored {ingest_directory()} chunks")

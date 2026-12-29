@@ -8,11 +8,9 @@ import logging
 from typing import Any
 
 from langgraph.types import Command
-from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from core.audit import write_audit
-from core.config import get_settings
 from core.database import session_scope
 from core.models import Investigation
 
@@ -48,10 +46,14 @@ class InvestigationRunner:
     def __init__(self, graph):
         self.graph = graph
 
-    async def start(self, inv_id: str, alert: dict) -> None:
+    async def start(self, inv_id: str, alert: dict, tenant: str) -> None:
+        """`tenant` comes from the investigation row (set from the signed-in user's organization
+        or the website sensor), never from the LLM. The agent passes it to the MCP server."""
         await self._set(inv_id, status="running")
         try:
-            await self.graph.ainvoke({"investigation_id": inv_id, "alert": alert}, _cfg(inv_id))
+            await self.graph.ainvoke(
+                {"investigation_id": inv_id, "alert": alert, "tenant": tenant}, _cfg(inv_id)
+            )
         except Exception as exc:
             log.exception("investigation %s failed", inv_id)
             await self._set(inv_id, status="failed", error=f"{type(exc).__name__}: {exc}")
@@ -67,11 +69,11 @@ class InvestigationRunner:
             return
         await self.sync(inv_id)
 
-    async def recover(self, inv_id: str, alert: dict) -> None:
+    async def recover(self, inv_id: str, alert: dict, tenant: str) -> None:
         """After a restart: continue from the last checkpoint, or start if none exists."""
         snap = await self.graph.aget_state(_cfg(inv_id))
         if not snap.values:
-            return await self.start(inv_id, alert)
+            return await self.start(inv_id, alert, tenant)
         if snap.next and not self._interrupts(snap):
             await self.graph.ainvoke(None, _cfg(inv_id))  # None = resume from checkpoint
         await self.sync(inv_id)
@@ -91,6 +93,7 @@ class InvestigationRunner:
     async def sync(self, inv_id: str) -> None:
         snap = await self.snapshot(inv_id)
         v = snap["values"]
+        tenant = (await self.graph.aget_state(_cfg(inv_id))).values.get("tenant")
         status = "awaiting_approval" if snap["pending_approval"] else v.get("status", "unknown")
         await self._set(
             inv_id,
@@ -107,17 +110,14 @@ class InvestigationRunner:
             action="investigation:sync",
             target=inv_id,
             details={"status": status, "score": v.get("risk_score")},
+            tenant_id=tenant,
         )
 
     @staticmethod
     async def _set(inv_id: str, **fields: Any) -> None:
         def _write() -> None:
             with session_scope() as s:
-                inv = s.scalar(
-                    select(Investigation).where(
-                        Investigation.id == inv_id, Investigation.tenant_id == get_settings().tenant_id
-                    )
-                )
+                inv = s.get(Investigation, inv_id)  # id is a UUID: unique across tenants
                 if inv is None:
                     return
                 for k, v in fields.items():

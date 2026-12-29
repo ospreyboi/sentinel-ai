@@ -14,6 +14,7 @@ from starlette.responses import JSONResponse
 from core.config import get_settings
 from mcp_server.config import StaticTokenVerifier
 from mcp_server.resources import register_prompts, register_resources
+from mcp_server.tenancy import TenantMiddleware
 from mcp_server.tools import register_tools
 
 
@@ -42,6 +43,14 @@ def build_server() -> FastMCP:
     return mcp
 
 
+def build_app():
+    """The MCP ASGI app (with the SDK's bearer-token auth) wrapped in TenantMiddleware."""
+    return TenantMiddleware(build_server().streamable_http_app())
+
+
 if __name__ == "__main__":
+    import uvicorn
+
     logging.basicConfig(level=logging.INFO)
-    build_server().run(transport="streamable-http")
+    s = get_settings()
+    uvicorn.run(build_app(), host=s.mcp_host, port=s.mcp_port)

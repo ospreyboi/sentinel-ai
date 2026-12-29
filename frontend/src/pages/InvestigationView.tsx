@@ -6,7 +6,7 @@ import { EvidenceProvider } from "../components/EvidenceProvider";
 import { ScoreBar } from "../components/ScoreBar";
 import { Timeline } from "../components/Timeline";
 import { useSession, useToast } from "../context";
-import { fmtDateTime, fmtTime, LIVE_STATUSES, ROLE_LABEL, sentence, STEP_LABEL, useHotkeys, usePoll } from "../lib";
+import { can, fmtDateTime, fmtTime, LIVE_STATUSES, ROLE_LABEL, sentence, STEP_LABEL, useHotkeys, usePoll } from "../lib";
 import type { InvestigationDetail } from "../types";
 
 type Tab = "evidence" | "report" | "trace" | "policies" | "alert";
@@ -14,6 +14,7 @@ const ALL_STEPS = ["ingest_alert", "classify_alert", "collect_evidence", "correl
   "retrieve_policies", "generate_report", "create_incident_draft", "human_review", "finalize"];
 
 export function InvestigationView({ id, onChanged }: { id: string; onChanged: () => void }) {
+  const canDecide = can(useSession().me, "decide");
   const [tab, setTab] = useState<Tab>("evidence");
   const [liveMs, setLiveMs] = useState(2000);
   const { data, error, reload } = usePoll(
@@ -96,9 +97,14 @@ export function InvestigationView({ id, onChanged }: { id: string; onChanged: ()
         {tab === "alert" && <pre className="code">{JSON.stringify(data.alert, null, 2)}</pre>}
       </div>
 
-      {data.status === "awaiting_approval" && (
-        <DecisionBar d={data} onDone={() => { reload(); onChanged(); }} />
-      )}
+      {data.status === "awaiting_approval" &&
+        (canDecide ? (
+          <DecisionBar d={data} onDone={() => { reload(); onChanged(); }} />
+        ) : (
+          <div className="decision decision-readonly">
+            <p className="decision-info">Waiting for an analyst or admin to decide. Your role has read-only access.</p>
+          </div>
+        ))}
     </div>
     </EvidenceProvider>
   );

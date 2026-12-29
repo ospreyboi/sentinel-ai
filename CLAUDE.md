@@ -14,9 +14,13 @@ He learns hands-on and wants to understand each piece before moving on.
 - Prefer direct edits over describing changes.
 
 ## Commands
-- `make test`: offline unit + graph tests (must stay green)
+- `make test`: unit, integration, security and migration tests (needs `make db`; uses its own
+  `sentinel_test` database, never the dev one). Must stay green.
 - `make eval`: evaluation harness; report metric changes when touching `agent/scoring.py`
-- `make test-int`: needs Postgres (`make db`) and a seeded DB
+- `make test-int`: end-to-end stack test (MCP + API as the restricted DB account)
+- `make security`: bandit + pip-audit
+- Schema changes: edit `core/models.py`, then `alembic revision --autogenerate -m "..."`, review the
+  file by hand, run `python -m scripts.migrate`, and check `alembic check` reports nothing
 - `ruff check . && ruff format .`
 - Run from source: `make dev-mcp`, `make dev-api`, `make dev-ui` (React console on :8501)
 - Frontend: `cd frontend && npm run build` type-checks and bundles
@@ -35,6 +39,12 @@ He learns hands-on and wants to understand each piece before moving on.
 8. The website sensor (`connectors/`) must never block or slow the site: report with waitUntil, catch all errors.
 9. Detection rules in `ingestion/web.py` need a positive and a negative test each.
 10. Synthetic data only. Never add real IPs, malware or scanning code.
+11. Every API route depends on `get_principal` or `require(permission)`; never trust the UI.
+12. The organization comes from `principal.tenant` (or `current_tenant()` in MCP), never from a
+    request body, query parameter or the LLM. Another organization's record answers 404.
+13. Never write passwords, tokens, cookies or CSRF values to logs or audit `details`.
+14. No sign-up or bootstrap HTTP endpoint. The first admin comes from `scripts/users.py`.
+15. Schema changes go through Alembic migrations, never `create_all` at startup.
 
 ## Conventions
 Frontend: React + TypeScript, plain CSS with tokens in `frontend/src/styles.css` (graphite neutrals, one

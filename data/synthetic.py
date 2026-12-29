@@ -94,7 +94,6 @@ def build_users() -> list[dict]:
                 "name": name,
                 "email": f"{uid.lower()}@acme.example",
                 "department": DEPARTMENTS[i % 5],
-                "role": "employee",
                 "home_location": CITIES[i % 4],
             }
         )
