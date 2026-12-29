@@ -62,7 +62,9 @@ class User(Base):
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
     email: Mapped[str] = mapped_column(String(255))  # stored lower-case
     full_name: Mapped[str | None] = mapped_column(String(120))
-    password_hash: Mapped[str] = mapped_column(Text)  # Argon2id, never returned by the API
+    # Argon2id, never returned by the API. NULL = invited, has not chosen a password yet
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    # Global switch for every organization. Admins use OrganizationMembership.is_active instead
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -82,7 +84,11 @@ class OrganizationMembership(Base):
     organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     role: Mapped[str] = mapped_column(String(20))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)  # False = deactivated in this org only
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
     __table_args__ = (
         CheckConstraint("role IN ('admin', 'analyst', 'viewer')", name="valid_membership_role"),
         UniqueConstraint("organization_id", "user_id", name="unique_org_user"),
@@ -104,6 +110,21 @@ class UserSession(Base):
     ip_address: Mapped[str | None] = mapped_column(String(64))
     user_agent: Mapped[str | None] = mapped_column(String(300))
     __table_args__ = (CheckConstraint("expires_at > created_at", name="valid_session_expiry"),)
+
+
+class PasswordSetupToken(Base):
+    """A one-time link to choose a password. Only the SHA-256 hash of the token is stored."""
+
+    __tablename__ = "password_setup_tokens"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    purpose: Mapped[str] = mapped_column(String(10))  # invite = first password, reset = replace it
+    created_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (CheckConstraint("purpose IN ('invite', 'reset')", name="valid_setup_purpose"),)
 
 
 # --------------------------------------------------------------------------- monitored environment

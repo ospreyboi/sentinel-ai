@@ -16,13 +16,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
-from backend.auth.dependencies import Principal, check_origin, get_principal
+from backend.auth.dependencies import Principal, active_memberships, check_origin, get_principal
 from backend.auth.password import MAX_LENGTH, verify_password
 from backend.auth.sessions import create_session, revoke, revoke_all
 from core.audit import write_audit
 from core.config import get_settings
 from core.database import session_scope
-from core.models import AuditLog, Organization, OrganizationMembership, User
+from core.models import AuditLog, User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 INVALID = "Invalid email or password"  # same message whether the email exists or not
@@ -93,20 +93,13 @@ def login(body: LoginIn, request: Request, response: Response) -> dict:
     with session_scope() as db:
         user = db.scalar(select(User).where(func.lower(User.email) == email))
         ok = verify_password(body.password, user.password_hash if user else None)
-        membership = None
-        if ok and user and user.is_active:
-            membership = db.execute(
-                select(OrganizationMembership, Organization)
-                .join(Organization, Organization.id == OrganizationMembership.organization_id)
-                .where(OrganizationMembership.user_id == user.id)
-                .order_by(OrganizationMembership.created_at)
-            ).first()
-        if membership is None:
+        memberships = active_memberships(db, user.id) if ok and user and user.is_active else []
+        if not memberships:
             write_audit(actor="anonymous", actor_role=None, action="auth.login.failure", success=False,
                         details={"email_id": eid, "ip": ip}, tenant_id=tenant_default)  # fmt: skip
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, INVALID)
 
-        m, org = membership
+        m, org = memberships[0]
         token, csrf = create_session(db, user, ip, request.headers.get("user-agent"))
         write_audit(actor=f"user:{user.email}", actor_role=m.role, action="auth.login.success",
                     target="session", details={"ip": ip}, tenant_id=org.slug, actor_user_id=user.id,
@@ -125,13 +118,10 @@ def login(body: LoginIn, request: Request, response: Response) -> dict:
 def me(response: Response, principal: Principal = Depends(get_principal)) -> dict:
     response.headers["Cache-Control"] = "no-store"
     with session_scope() as db:
-        rows = db.execute(
-            select(OrganizationMembership.role, Organization)
-            .join(Organization, Organization.id == OrganizationMembership.organization_id)
-            .where(OrganizationMembership.user_id == principal.user_id)
-        ).all()
-        memberships = [{"organization_id": o.id, "organization_name": o.name, "slug": o.slug, "role": r}
-                       for r, o in rows]  # fmt: skip
+        memberships = [
+            {"organization_id": o.id, "organization_name": o.name, "slug": o.slug, "role": m.role}
+            for m, o in active_memberships(db, principal.user_id)
+        ]
     return {
         "id": principal.user_id,
         "email": principal.email,

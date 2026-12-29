@@ -2,7 +2,7 @@
 
 For every protected request (blueprint 6.3):
   1. read the session cookie          5. check the user is still active
-  2. hash it                          6. load CURRENT memberships (so role changes apply at once)
+  2. hash it                          6. load CURRENT active memberships (role changes apply at once)
   3. find the session row             7. pick the organization (X-Organization header or default)
   4. check expiry, idle time, revoke  8. for state-changing requests: Origin + CSRF checks
 
@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from backend.auth.sessions import hash_token, resolve_session
 from core.config import get_settings
@@ -63,6 +64,17 @@ def _unauthenticated() -> HTTPException:
     return HTTPException(status.HTTP_401_UNAUTHORIZED, "Not signed in or session expired")
 
 
+def active_memberships(db: Session, user_id: str) -> list[tuple[OrganizationMembership, Organization]]:
+    """The organizations this user may use now, oldest first. Deactivated memberships do not count."""
+    rows = db.execute(
+        select(OrganizationMembership, Organization)
+        .join(Organization, Organization.id == OrganizationMembership.organization_id)
+        .where(OrganizationMembership.user_id == user_id, OrganizationMembership.is_active.is_(True))
+        .order_by(OrganizationMembership.created_at)
+    )
+    return [(membership, org) for membership, org in rows]
+
+
 def get_principal(request: Request) -> Principal:
     s = get_settings()
     token = request.cookies.get(s.session_cookie_name)
@@ -78,12 +90,7 @@ def get_principal(request: Request) -> Principal:
             if not sent or not constant_time_equals(hash_token(sent), sess.csrf_token_hash):
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "CSRF check failed")
 
-        memberships = db.execute(
-            select(OrganizationMembership, Organization)
-            .join(Organization, Organization.id == OrganizationMembership.organization_id)
-            .where(OrganizationMembership.user_id == user.id)
-            .order_by(OrganizationMembership.created_at)
-        ).all()
+        memberships = active_memberships(db, user.id)
         if not memberships:
             raise _unauthenticated()
         wanted = request.headers.get("x-organization")

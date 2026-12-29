@@ -22,6 +22,7 @@ from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import func, select
 
 from backend.auth.password import WeakPassword, hash_password
+from backend.users.service import lock_active_admins, member_status
 from core.audit import write_audit
 from core.config import get_settings
 from core.database import session_scope
@@ -55,17 +56,7 @@ def create_admin(email: str, full_name: str | None, org_slug: str, org_name: str
             org = Organization(slug=org_slug, name=org_name)
             db.add(org)
             db.flush()
-        existing_admin = db.scalar(
-            select(func.count())
-            .select_from(OrganizationMembership)
-            .join(User, User.id == OrganizationMembership.user_id)
-            .where(
-                OrganizationMembership.organization_id == org.id,
-                OrganizationMembership.role == "admin",
-                User.is_active.is_(True),
-            )
-        )
-        if existing_admin:
+        if lock_active_admins(db, org.id):
             sys.exit(
                 f"'{org_slug}' already has an active admin. Add more admins from the console (Milestone 2)."
             )
@@ -84,15 +75,16 @@ def create_admin(email: str, full_name: str | None, org_slug: str, org_name: str
 def list_users() -> None:
     with session_scope() as db:
         rows = db.execute(
-            select(User.email, User.is_active, Organization.slug, OrganizationMembership.role)
+            select(User, OrganizationMembership, Organization.slug)
             .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
             .join(Organization, Organization.id == OrganizationMembership.organization_id)
             .order_by(Organization.slug, User.email)
         ).all()
     if not rows:
         print("No users yet. Run: python -m scripts.users create-admin")
-    for email, active, org, role in rows:
-        print(f"{org:<12} {role:<8} {'active' if active else 'INACTIVE':<9} {email}")
+    for user, m, org in rows:
+        status = member_status(user.is_active, m.is_active, user.password_hash is not None)
+        print(f"{org:<12} {m.role:<8} {status:<11} {user.email}")
 
 
 def main() -> None:

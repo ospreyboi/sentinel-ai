@@ -35,7 +35,7 @@ def test_upgrade_check_downgrade_upgrade(mig_url):
     cfg = _cfg(mig_url)
     command.upgrade(cfg, "head")
     command.check(cfg)  # models and migrations agree: no pending autogenerate ops
-    command.downgrade(cfg, "-1")
+    command.downgrade(cfg, "0001")
     eng = create_engine(mig_url)
     assert "organization_memberships" not in inspect(eng).get_table_names()
     assert "users" in inspect(eng).get_table_names()  # the pre-M1 users table is back
@@ -62,6 +62,37 @@ def test_existing_data_is_backfilled_into_an_organization(mig_url):
     assert {"acme", "globex"} <= orgs  # every tenant that had data got an organization
     assert employees == ["U1"]  # monitored people kept; old API-key analysts removed
     assert logins == 0  # no login accounts invented: the first admin comes from the CLI
+
+
+def test_user_management_migration_keeps_members_and_downgrades_safely(mig_url):
+    cfg = _cfg(mig_url)
+    command.upgrade(cfg, "0002")
+    eng = create_engine(mig_url)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO organizations (slug, name) VALUES ('acme', 'Acme')"))
+        c.execute(
+            text("INSERT INTO users (email, password_hash) VALUES ('kept@x.io', 'h'), ('off@x.io', 'h')")
+        )
+        c.execute(text("INSERT INTO organization_memberships (organization_id, user_id, role) "
+                       "SELECT o.id, u.id, 'analyst' FROM organizations o, users u"))  # fmt: skip
+    command.upgrade(cfg, "head")
+    with eng.begin() as c:
+        # everybody who was a member before the migration is still active
+        assert c.execute(text("SELECT count(*) FROM organization_memberships WHERE is_active")).scalar() == 2
+        c.execute(text("UPDATE organization_memberships SET is_active = false WHERE user_id = "
+                       "(SELECT id FROM users WHERE email = 'off@x.io')"))  # fmt: skip
+        c.execute(text("INSERT INTO users (email) VALUES ('invited@x.io')"))
+        c.execute(text("INSERT INTO password_setup_tokens (user_id, token_hash, purpose, expires_at) "
+                       "SELECT id, 'x', 'invite', now() FROM users WHERE email = 'invited@x.io'"))  # fmt: skip
+    command.downgrade(cfg, "0002")
+    with eng.connect() as c:
+        users = {r[0] for r in c.execute(text("SELECT email FROM users"))}
+        members = {r[0] for r in c.execute(text(
+            "SELECT email FROM users JOIN organization_memberships m ON m.user_id = users.id"))}  # fmt: skip
+    eng.dispose()
+    assert users == {"kept@x.io", "off@x.io"}  # invited users cannot exist without a password in 0002
+    assert members == {"kept@x.io"}  # a deactivated person must not get access back
+    command.upgrade(cfg, "head")
 
 
 def test_app_account_has_data_only_privileges(mig_url):

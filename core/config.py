@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     login_max_failures: int = 5  # per email or per IP ...
     login_window_minutes: int = 15  # ... within this window, then HTTP 429
 
+    # --- User management (Milestone 2) -------------------------------------
+    # Public address of the console, used in setup links. Unset = first FRONTEND_ORIGIN.
+    console_url: str | None = None
+    setup_link_ttl_hours: int = 72
+
     # Demo accounts (admin/analyst/viewer @demo.sentinel) created by `make seed`.
     # Keep demo_mode false for any deployment that watches a real website.
     demo_mode: bool = True
